@@ -206,10 +206,21 @@ async fn listen_once(
 }
 
 async fn connect(conn: &JmapConnection) -> Result<JmapClient, JmapError> {
+    // Honor the admin/service account override so an impersonated link listens
+    // on the target mailbox rather than the credential's primary account.
+    let account = conn.account_id.as_deref();
     match conn.kind {
         JmapAuthKind::Basic => {
-            JmapClient::connect_basic(&conn.server_url, &conn.auth_principal, &conn.secret).await
+            JmapClient::connect_basic_as(
+                &conn.server_url,
+                &conn.auth_principal,
+                &conn.secret,
+                account,
+            )
+            .await
         }
-        JmapAuthKind::ApiKey => JmapClient::connect_bearer(&conn.server_url, &conn.secret).await,
+        JmapAuthKind::ApiKey => {
+            JmapClient::connect_bearer_as(&conn.server_url, &conn.secret, account).await
+        }
     }
 }

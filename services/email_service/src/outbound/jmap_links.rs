@@ -63,6 +63,9 @@ pub struct JmapLinkRequest {
     /// For an admin/delegated link, the master service principal to impersonate
     /// through (`target%principal`). `None` for an ordinary self link.
     pub service_principal: Option<String>,
+    /// For an admin/service link that impersonates by account id (a Stalwart
+    /// Bearer API key), the target mailbox's account id. `None` for a self link.
+    pub account_id: Option<String>,
 }
 
 impl JmapLinkRequest {
@@ -82,6 +85,9 @@ impl JmapLinkRequest {
             auth_principal: self.auth_principal(),
             kind: self.kind,
             secret: self.secret.clone(),
+            // Normal user links use the session primary account; admin/service
+            // links that impersonate a specific mailbox set this to its id.
+            account_id: self.account_id.clone(),
         }
     }
 }
@@ -303,6 +309,7 @@ mod test {
             secret: "app-password".to_string(),
             kind: JmapAuthKind::Basic,
             service_principal: delegated.map(str::to_string),
+            account_id: None,
         }
     }
 

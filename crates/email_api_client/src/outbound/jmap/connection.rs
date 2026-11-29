@@ -42,6 +42,11 @@ pub struct JmapConnection {
     /// The app password or API key. Secret.
     #[serde(rename = "secret")]
     pub secret: String,
+    /// For an admin/service link, the Stalwart account id to operate on (the
+    /// credential's session exposes many accounts). `None` uses the session
+    /// primary. Non-secret.
+    #[serde(rename = "a", default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
 }
 
 /// Version tag so the token format can evolve without ambiguity.
@@ -71,9 +76,15 @@ impl JmapConnection {
         })
     }
 
-    /// The non-secret cache key `(server, principal)` for the client pool.
+    /// The non-secret cache key for the client pool. The impersonated account
+    /// id (when present) is folded in so two admin links on one credential but
+    /// different target accounts never share a cached client.
     pub fn cache_key(&self) -> (String, String) {
-        (self.server_url.clone(), self.auth_principal.clone())
+        let principal = match &self.account_id {
+            Some(account) => format!("{}#{account}", self.auth_principal),
+            None => self.auth_principal.clone(),
+        };
+        (self.server_url.clone(), principal)
     }
 
     /// The target mailbox address, stripping any `%master` impersonation suffix.
@@ -91,6 +102,7 @@ impl std::fmt::Debug for JmapConnection {
             .field("server_url", &self.server_url)
             .field("auth_principal", &self.auth_principal)
             .field("kind", &self.kind)
+            .field("account_id", &self.account_id)
             .field("secret", &"[REDACTED]")
             .finish()
     }
@@ -107,6 +119,7 @@ mod test {
             auth_principal: "user@example.test".to_string(),
             kind: JmapAuthKind::Basic,
             secret: "app-password".to_string(),
+            account_id: None,
         };
         let decoded = JmapConnection::decode(&conn.encode()).expect("decode");
         assert_eq!(decoded.server_url, conn.server_url);
@@ -122,6 +135,7 @@ mod test {
             auth_principal: "user@example.test".to_string(),
             kind: JmapAuthKind::ApiKey,
             secret: "super-secret-key".to_string(),
+            account_id: None,
         };
         let rendered = format!("{conn:?}");
         assert!(!rendered.contains("super-secret-key"));
@@ -135,6 +149,7 @@ mod test {
             auth_principal: "target@example.test%admin".to_string(),
             kind: JmapAuthKind::Basic,
             secret: "x".to_string(),
+            account_id: None,
         };
         assert_eq!(conn.target_address(), "target@example.test");
     }

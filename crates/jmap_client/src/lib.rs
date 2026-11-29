@@ -17,8 +17,8 @@
 
 mod blob;
 mod email;
-mod event_source;
 mod error;
+mod event_source;
 mod mailbox;
 mod protocol;
 mod session;
@@ -35,8 +35,8 @@ use serde::de::DeserializeOwned;
 use url::Url;
 
 pub use email::*;
-pub use event_source::{EventSourceStream, StateChange};
 pub use error::JmapError;
+pub use event_source::{EventSourceStream, StateChange};
 pub use mailbox::*;
 pub use protocol::{Invocation, JmapRequest, JmapResponse, MethodError, SetError, capability};
 pub use session::{Account, Session};
@@ -80,19 +80,54 @@ impl JmapClient {
         username: &str,
         password: &str,
     ) -> Result<Self, JmapError> {
+        Self::connect_basic_as(base_url, username, password, None).await
+    }
+
+    /// Connect with HTTP Basic credentials and operate on a specific account id
+    /// rather than the session's primary. Used for admin/service impersonation,
+    /// where one credential's session exposes many accounts.
+    pub async fn connect_basic_as(
+        base_url: &str,
+        username: &str,
+        password: &str,
+        account_id: Option<&str>,
+    ) -> Result<Self, JmapError> {
         use base64::Engine as _;
         let raw = format!("{username}:{password}");
         let encoded = base64::engine::general_purpose::STANDARD.encode(raw.as_bytes());
-        Self::connect(base_url, &format!("Basic {encoded}")).await
+        Self::connect_as(base_url, &format!("Basic {encoded}"), account_id).await
     }
 
     /// Connect with a bearer token (a Stalwart API key or OAuth access token).
     pub async fn connect_bearer(base_url: &str, token: &str) -> Result<Self, JmapError> {
-        Self::connect(base_url, &format!("Bearer {token}")).await
+        Self::connect_bearer_as(base_url, token, None).await
     }
 
-    /// Connect with a pre-formed `Authorization` header value.
+    /// Connect with a bearer token and operate on a specific account id rather
+    /// than the session's primary. A Stalwart service/admin API key sees every
+    /// mailbox it is granted; pass the target account id to impersonate it.
+    pub async fn connect_bearer_as(
+        base_url: &str,
+        token: &str,
+        account_id: Option<&str>,
+    ) -> Result<Self, JmapError> {
+        Self::connect_as(base_url, &format!("Bearer {token}"), account_id).await
+    }
+
+    /// Connect with a pre-formed `Authorization` header value (session primary
+    /// account).
     pub async fn connect(base_url: &str, authorization: &str) -> Result<Self, JmapError> {
+        Self::connect_as(base_url, authorization, None).await
+    }
+
+    /// Connect with a pre-formed `Authorization` header value, binding to
+    /// `account_id` when given (it must appear in the session), else the
+    /// session primary mail account.
+    pub async fn connect_as(
+        base_url: &str,
+        authorization: &str,
+        account_id: Option<&str>,
+    ) -> Result<Self, JmapError> {
         let base = Url::parse(base_url)
             .map_err(|e| JmapError::Protocol(format!("invalid base url: {e}")))?;
         let authorization = HeaderValue::from_str(authorization)
@@ -116,10 +151,20 @@ impl JmapClient {
                 "server does not advertise the JMAP mail capability".into(),
             ));
         }
-        let account_id = session
-            .primary_mail_account()
-            .ok_or_else(|| JmapError::Protocol("session has no primary mail account".into()))?
-            .to_string();
+        let account_id = match account_id {
+            Some(id) => {
+                if !session.accounts.contains_key(id) {
+                    return Err(JmapError::Protocol(format!(
+                        "session does not grant access to account {id}"
+                    )));
+                }
+                id.to_string()
+            }
+            None => session
+                .primary_mail_account()
+                .ok_or_else(|| JmapError::Protocol("session has no primary mail account".into()))?
+                .to_string(),
+        };
 
         Ok(Self {
             http,

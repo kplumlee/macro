@@ -18,6 +18,7 @@ fn stored_connection_resolves_to_the_access_token_verbatim() {
         auth_principal: "user@example.test".to_string(),
         kind: JmapAuthKind::Basic,
         secret: "app-password".to_string(),
+        account_id: None,
     }
     .encode();
 

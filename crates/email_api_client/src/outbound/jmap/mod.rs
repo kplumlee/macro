@@ -88,11 +88,21 @@ impl JmapApiClientRepository {
         }
         let client = match conn.kind {
             JmapAuthKind::Basic => {
-                JmapClient::connect_basic(&conn.server_url, &conn.auth_principal, &conn.secret)
-                    .await
+                JmapClient::connect_basic_as(
+                    &conn.server_url,
+                    &conn.auth_principal,
+                    &conn.secret,
+                    conn.account_id.as_deref(),
+                )
+                .await
             }
             JmapAuthKind::ApiKey => {
-                JmapClient::connect_bearer(&conn.server_url, &conn.secret).await
+                JmapClient::connect_bearer_as(
+                    &conn.server_url,
+                    &conn.secret,
+                    conn.account_id.as_deref(),
+                )
+                .await
             }
         }
         .map_err(map_jmap_error)?;

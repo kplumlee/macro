@@ -97,6 +97,7 @@ fn request_from_body(body: ConnectJmapRequest) -> Result<JmapLinkRequest, JmapLi
         secret: body.secret,
         kind: body.auth_method.into(),
         service_principal,
+        account_id: None,
     })
 }
 

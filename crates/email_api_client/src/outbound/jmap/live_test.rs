@@ -44,6 +44,7 @@ fn token(server: &str, user: &str, pass: &str) -> AccessToken {
             auth_principal: user.to_string(),
             kind: JmapAuthKind::Basic,
             secret: pass.to_string(),
+            account_id: None,
         }
         .encode(),
     )

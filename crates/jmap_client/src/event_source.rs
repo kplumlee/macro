@@ -35,7 +35,9 @@ impl StateChange {
 
     /// Whether any account in this change advanced its `Email` state.
     pub fn touches_email(&self) -> bool {
-        self.changed.values().any(|types| types.contains_key("Email"))
+        self.changed
+            .values()
+            .any(|types| types.contains_key("Email"))
     }
 }
 

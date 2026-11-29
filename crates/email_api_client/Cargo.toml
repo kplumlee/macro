@@ -17,6 +17,11 @@ outbound-gmail = [
   "dep:mailparse",
   "dep:serde_json",
 ]
+outbound-jmap = [
+  "ports",
+  "dep:jmap_client",
+  "dep:serde_json",
+]
 microsoft-gate = ["ports", "dep:redis"]
 outbound-outlook = ["dep:macro_service_urls", "dep:scraper", "dep:html-escape", "dep:calendar_events", "dep:chrono-tz", "ports", "dep:sha2", "dep:base64", "dep:reqwest", "dep:serde_json", "dep:url", "dep:httpdate", "dep:mailparse", "dep:serde_path_to_error"]
 
@@ -31,6 +36,7 @@ chrono = { workspace = true }
 email_utils = { path = "../email_utils" }
 encoding_rs = { workspace = true, optional = true }
 gmail_client = { path = "../gmail_client", optional = true }
+jmap_client = { path = "../jmap_client", optional = true }
 html-escape = { workspace = true, optional = true }
 http = { workspace = true, optional = true }
 httpdate = { workspace = true, optional = true }

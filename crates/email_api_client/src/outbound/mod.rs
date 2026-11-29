@@ -4,6 +4,10 @@
 #[cfg(feature = "outbound-gmail")]
 pub mod gmail;
 
+/// Stalwart JMAP outbound adapter implementation.
+#[cfg(feature = "outbound-jmap")]
+pub mod jmap;
+
 /// Microsoft Graph outbound adapter implementation.
 #[cfg(feature = "outbound-outlook")]
 pub mod outlook;

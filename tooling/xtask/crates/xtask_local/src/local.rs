@@ -1159,10 +1159,26 @@ fn bring_up_infra(
     // only confirms "running"; LocalStack readiness is polled below. FusionAuth
     // is deliberately excluded — its healthcheck gives up (5 retries) long before
     // its ~minute kickstart finishes, so it's started + polled separately.
-    let waited: &[&str] = if spec.runs_local_infra {
-        &["postgres", "redis", "search", "kafka", "localstack"]
+    // Self-host replaces LocalStack with the durable AWS backends (aws-gateway
+    // aliased `localstack`, + MinIO/ElasticMQ/dynamodb-local/local-kms + bridge);
+    // wait on those instead. See `infra/selfhost`.
+    let selfhost_aws: &[&str] = &[
+        "aws-gateway", "minio", "elasticmq", "dynamodb", "kms", "s3-sqs-bridge",
+    ];
+    let waited: Vec<&str> = if spec.runs_local_infra {
+        let mut v = vec!["postgres", "redis", "search", "kafka"];
+        if localstack::selfhost() {
+            v.extend_from_slice(selfhost_aws);
+        } else {
+            v.push("localstack");
+        }
+        v
+    } else if localstack::selfhost() {
+        let mut v = vec!["redis", "kafka"];
+        v.extend_from_slice(selfhost_aws);
+        v
     } else {
-        &["redis", "kafka", "localstack"]
+        vec!["redis", "kafka", "localstack"]
     };
     // FusionAuth needs only its own database, so it boots alongside the rest
     // of the infra instead of after it: its JVM start is the longest wait here.
@@ -1203,7 +1219,7 @@ fn bring_up_infra(
         })
     };
     let mut up = compose_cmd(instance, env);
-    up.arg("up").arg("-d").arg("--wait").args(waited);
+    up.arg("up").arg("-d").arg("--wait").args(&waited);
     let infra = stage.run("Starting infra (docker compose up -d --wait)", &mut up);
     let _ = infra_done.send(());
     let fusionauth_started = fusionauth_start.map(|handle| {

@@ -1015,6 +1015,8 @@ pub fn compose_files(instance: &Instance) -> Vec<PathBuf> {
     // unchanged; LocalStack itself is omitted (see `add_localstack_service`).
     if super::localstack::selfhost() {
         files.push(repo_root().join("infra/selfhost/docker-compose.selfhost.yml"));
+        // restart:unless-stopped + bounded logs on every service (reboot-durable).
+        files.push(repo_root().join("infra/selfhost/docker-compose.hardening.yml"));
     }
     files
 }

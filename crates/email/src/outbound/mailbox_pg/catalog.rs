@@ -12,7 +12,7 @@ impl PgMailboxSync {
         let row = sqlx::query!(r#"
             WITH candidate AS (
                 SELECT s.id FROM email_sync_streams s JOIN email_links l ON l.id = s.link_id
-                WHERE l.is_sync_active AND l.provider = 'OUTLOOK' AND s.generation = l.sync_generation
+                WHERE l.is_sync_active AND l.provider = $2 AND s.generation = l.sync_generation
                     AND s.kind = 'folder_catalog' AND s.next_run_at <= now()
                     AND (s.lease_until IS NULL OR s.lease_until < now())
                 ORDER BY s.next_run_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED
@@ -20,7 +20,7 @@ impl PgMailboxSync {
             UPDATE email_sync_streams s SET lease_id = $1, lease_until = now() + interval '3 minutes', lease_started_at = clock_timestamp(), fence = fence + 1
             FROM candidate c, email_links l WHERE s.id = c.id AND l.id = s.link_id
             RETURNING s.id,s.link_id,s.generation,l.grant_generation,s.fence
-        "#,lease_id).fetch_optional(&self.db).await.map_err(db_error)?;
+        "#,lease_id,self.provider).fetch_optional(&self.db).await.map_err(db_error)?;
         Ok(row.map(|row| CatalogLease {
             id: row.id,
             mailbox: MailboxKey {
@@ -112,17 +112,45 @@ impl PgMailboxSync {
                     total_item_count = EXCLUDED.total_item_count
             "#,lease.mailbox.link_id,folder.id.as_str(),folder.parent_id.as_ref().map(ProviderId::as_str),folder.name,role_name(folder.role),lease.fence,folder.total_items.map(i64::from))
                 .execute(&mut *tx).await.map_err(db_error)?;
+            // Outlook polls each folder's own Graph delta stream. JMAP is
+            // account-wide (a single Email/changes cursor), so its stream is
+            // created once below rather than per folder.
+            if matches!(self.provider, DbUserProvider::Outlook) {
+                sqlx::query!(
+                    r#"
+                INSERT INTO email_sync_streams (id,link_id,generation,kind,scope_id,next_run_at)
+                VALUES ($1,$2,$3,'mail_folder',$4,now() - make_interval(secs => $5))
+                ON CONFLICT (link_id,generation,kind,scope_id) DO NOTHING
+            "#,
+                    macro_uuid::generate_uuid_v7(),
+                    lease.mailbox.link_id,
+                    lease.mailbox.sync_generation,
+                    folder.id.as_str(),
+                    f64::from(import_round_lead_seconds(folder.role))
+                )
+                .execute(&mut *tx)
+                .await
+                .map_err(db_error)?;
+            }
+        }
+        // JMAP reads the whole account through one stream, scoped to the Inbox
+        // mailbox so `reset_stream`'s membership recheck and the role lookups
+        // resolve against a real folder. The account always has an Inbox (the
+        // catalog reports no mailbox otherwise), so its absence here means a
+        // racing recatalog; the next discovery creates the stream.
+        if matches!(self.provider, DbUserProvider::Jmap)
+            && let Some(inbox) = folders.iter().find(|folder| folder.role == FolderRole::Inbox)
+        {
             sqlx::query!(
                 r#"
                 INSERT INTO email_sync_streams (id,link_id,generation,kind,scope_id,next_run_at)
-                VALUES ($1,$2,$3,'mail_folder',$4,now() - make_interval(secs => $5))
+                VALUES ($1,$2,$3,'mail_folder',$4,now())
                 ON CONFLICT (link_id,generation,kind,scope_id) DO NOTHING
             "#,
                 macro_uuid::generate_uuid_v7(),
                 lease.mailbox.link_id,
                 lease.mailbox.sync_generation,
-                folder.id.as_str(),
-                f64::from(import_round_lead_seconds(folder.role))
+                inbox.id.as_str()
             )
             .execute(&mut *tx)
             .await

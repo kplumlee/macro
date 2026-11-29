@@ -2,12 +2,14 @@
 
 mod gmail_gate;
 mod jmap;
+mod jmap_gateway;
 mod microsoft;
 mod token_source;
 
 pub use email_api_client::outbound::microsoft_gate::RedisMicrosoftRequestGate;
 pub use gmail_gate::{RateBudget, RedisGmailRequestGate};
 pub use jmap::{JmapApi, JmapTokenSource, jmap_api};
+pub use jmap_gateway::JmapMailboxGateway;
 pub use microsoft::{MicrosoftCredentialsClient, ProviderMailboxGateway};
 pub use token_source::{EmailServiceTokenSource, StaticTokenSource};
 

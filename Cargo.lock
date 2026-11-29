@@ -8035,6 +8035,7 @@ version = "0.1.0"
 dependencies = [
  "agent_correlation",
  "anyhow",
+ "async-trait",
  "authentication_service_client",
  "aws-sdk-s3",
  "aws-sdk-secretsmanager",
@@ -8095,6 +8096,7 @@ dependencies = [
  "models_properties",
  "nom 8.0.0",
  "notification",
+ "openbao_client",
  "opentelemetry",
  "opentelemetry_sdk",
  "rand 0.9.4",

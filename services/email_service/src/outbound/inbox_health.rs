@@ -81,6 +81,7 @@ impl InboxHealthRepository for PgInboxHealth {
 
 pub struct ProviderInboxHealth<T, B, C> {
     pub gmail: crate::outbound::email_api::GmailApi,
+    pub jmap: crate::outbound::email_api::JmapApi,
     pub outlook: T,
     pub db: sqlx::PgPool,
     pub queue: sqs_client::SQS,
@@ -101,10 +102,9 @@ impl<T: MailboxTokenSource, B: MacroEventBroker, C: ContactsIngress + ContactLis
                     .get_access_token(binding.link.id, freshness)
                     .await
             }
-            // TODO(jmap): route to the JMAP service once it is composed.
-            UserProvider::Jmap => Err(EmailApiError::Permanent {
-                message: "JMAP mailbox service is not yet composed".to_string(),
-            }),
+            UserProvider::Jmap => {
+                self.jmap.get_access_token(binding.link.id, freshness).await
+            }
             UserProvider::Outlook => self
                 .outlook
                 .access_token(

@@ -1,5 +1,5 @@
 //! Provider downloads of a message's original RFC 822 source.
-use super::email_api::GmailApi;
+use super::email_api::{GmailApi, JmapApi};
 use email::domain::{
     draft_attachments::AttachmentError,
     message_source::{MessageSourceBytes, MessageSourceRecord},
@@ -15,6 +15,7 @@ use models_email::service::link::UserProvider;
 
 pub struct ProviderMessageSource<R, T, L> {
     pub gmail: GmailApi,
+    pub jmap: JmapApi,
     pub outlook: MailboxApiService<R, T, L>,
 }
 impl<R, T, L> MessageSourceBytes for ProviderMessageSource<R, T, L>
@@ -30,10 +31,11 @@ where
                 .get_raw_message(record.link.id, &record.message_provider_id)
                 .await
                 .map_err(provider_error),
-            // TODO(jmap): route to the JMAP service once it is composed.
-            UserProvider::Jmap => Err(provider_error(EmailApiError::Permanent {
-                message: "JMAP mailbox service is not yet composed".to_string(),
-            })),
+            UserProvider::Jmap => self
+                .jmap
+                .get_raw_message(record.link.id, &record.message_provider_id)
+                .await
+                .map_err(provider_error),
             UserProvider::Outlook => {
                 let message = ProviderId::new(record.message_provider_id.clone())
                     .map_err(|_| AttachmentError::NotFound)?;

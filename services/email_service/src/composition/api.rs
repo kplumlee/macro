@@ -162,6 +162,25 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
     let email_api = gmail_api(RateBudget::Live);
     // A window of a user's mail is bulk work: it reads in the backfill share.
     let gmail_window = gmail_api(RateBudget::Backfill);
+    // JMAP provider. One shared repository pools JmapClient sessions across
+    // links by (server, principal); its token source reads a link's opaque
+    // `jmap1:` connection from the OpenBao email-link secret store by link_id.
+    // Absent OpenBao config, the store is Unavailable and JMAP links are inert.
+    let jmap_api = {
+        let secrets = crate::outbound::email_link_secrets::from_config(
+            config.openbao_address.value(),
+            config.email_links_openbao_token.value(),
+        );
+        let token_source = crate::outbound::email_api::JmapTokenSource::new(
+            secrets,
+            db.clone(),
+            sqs_client.as_ref().clone(),
+        );
+        crate::outbound::email_api::jmap_api(
+            email_api_client::JmapApiClientRepository::new(),
+            token_source,
+        )
+    };
     let redis_client = Arc::new(redis_client);
     let gmail_token_state = GmailTokenState::new(GmailTokenProviderImpl::new(
         redis_conn.clone(),
@@ -227,6 +246,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
                     s3: s3_client.clone(),
                     bucket: config.attachment_bucket.to_string(),
                     gmail: email_api.clone(),
+                    jmap: jmap_api.clone(),
                     outlook: crate::outbound::email_api::ProviderMailboxGateway(
                         outlook_api.clone(),
                     ),
@@ -367,6 +387,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
                 email::outbound::mailbox_pg::PgMailboxSync::new(db.clone()),
                 crate::outbound::mailbox_settings::ProviderMailboxSettings {
                     gmail: email_api.clone(),
+                    jmap: jmap_api.clone(),
                     outlook: outlook_api.clone(),
                 },
             ),
@@ -381,6 +402,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
         inbox_health: Arc::new(crate::composition::inbox_health(
             db.clone(),
             email_api.clone(),
+            jmap_api.clone(),
             auth_service_client.as_ref().clone(),
             redis_client.as_ref().clone(),
             sqs_client.as_ref().clone(),
@@ -392,6 +414,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
             crate::outbound::recent_inbox::ProviderRecentInbox {
                 gmail: email_api.clone(),
                 gmail_window,
+                jmap: jmap_api.clone(),
                 outlook: outlook_api.clone(),
             },
         )),
@@ -399,6 +422,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
             repository: EmailPgRepo::new(db.clone()),
             provider: crate::outbound::message_source::ProviderMessageSource {
                 gmail: email_api.clone(),
+                jmap: jmap_api.clone(),
                 outlook: outlook_api.clone(),
             },
             access: entity_access_service.as_ref().clone(),
@@ -409,6 +433,7 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
                 s3: s3_client.clone(),
                 bucket: config.attachment_bucket.to_string(),
                 gmail: email_api.clone(),
+                jmap: jmap_api.clone(),
                 outlook: crate::outbound::email_api::ProviderMailboxGateway(outlook_api),
             },
             files: crate::outbound::attachment_access::MailAttachmentFiles {

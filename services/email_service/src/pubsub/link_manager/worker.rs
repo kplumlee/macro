@@ -1,5 +1,5 @@
 use crate::composition::workers::{CrmServiceType, NotificationIngressType, PubSubEventBroker};
-use crate::outbound::email_api::GmailApi;
+use crate::outbound::email_api::{GmailApi, JmapApi};
 use crate::pubsub::link_manager::context::LinkManagerContext;
 use crate::pubsub::link_manager::process;
 use crate::pubsub::worker_lifecycle::run_until_cancelled;
@@ -56,6 +56,7 @@ pub(crate) async fn context(
     worker: sqs_worker::SQSWorker,
     db: PgPool,
     email_api: GmailApi,
+    jmap_api: JmapApi,
     auth_service_client: AuthServiceClient,
     redis_client: RedisClient,
     sqs_client: SQS,
@@ -111,6 +112,7 @@ pub(crate) async fn context(
     let inbox_health = Arc::new(crate::composition::inbox_health(
         db.clone(),
         email_api.clone(),
+        jmap_api.clone(),
         auth_service_client.clone(),
         redis_client.clone(),
         sqs_client.clone(),
@@ -161,6 +163,7 @@ pub async fn run_worker_with_cancellation(
     worker: sqs_worker::SQSWorker,
     db: PgPool,
     email_api: GmailApi,
+    jmap_api: JmapApi,
     auth_service_client: AuthServiceClient,
     redis_client: RedisClient,
     sqs_client: SQS,
@@ -175,6 +178,7 @@ pub async fn run_worker_with_cancellation(
         worker.clone(),
         db,
         email_api,
+        jmap_api,
         auth_service_client,
         redis_client,
         sqs_client,

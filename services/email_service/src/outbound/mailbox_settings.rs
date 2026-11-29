@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 pub struct ProviderMailboxSettings<R, T, L> {
     pub gmail: super::email_api::GmailApi,
+    pub jmap: super::email_api::JmapApi,
     pub outlook: MailboxApiService<R, T, L>,
 }
 fn access(mailbox: SettingsMailbox) -> MailboxAccess {
@@ -24,9 +25,7 @@ where
         match mailbox.provider {
             UserProvider::Gmail => self.gmail.list_labels(mailbox.key.link_id).await,
             UserProvider::Outlook => self.outlook.labels(access(mailbox)).await,
-            UserProvider::Jmap => Err(EmailApiError::Permanent {
-                message: "JMAP mailbox service is not yet composed".to_string(),
-            }),
+            UserProvider::Jmap => self.jmap.list_labels(mailbox.key.link_id).await,
         }
     }
     async fn create_label(
@@ -37,9 +36,7 @@ where
         match mailbox.provider {
             UserProvider::Gmail => self.gmail.create_label(mailbox.key.link_id, name).await,
             UserProvider::Outlook => self.outlook.create_label(access(mailbox), name).await,
-            UserProvider::Jmap => Err(EmailApiError::Permanent {
-                message: "JMAP mailbox service is not yet composed".to_string(),
-            }),
+            UserProvider::Jmap => self.jmap.create_label(mailbox.key.link_id, name).await,
         }
     }
     async fn delete_label(
@@ -50,9 +47,7 @@ where
         match mailbox.provider {
             UserProvider::Gmail => self.gmail.delete_label(mailbox.key.link_id, name).await,
             UserProvider::Outlook => self.outlook.delete_label(access(mailbox), name).await,
-            UserProvider::Jmap => Err(EmailApiError::Permanent {
-                message: "JMAP mailbox service is not yet composed".to_string(),
-            }),
+            UserProvider::Jmap => self.jmap.delete_label(mailbox.key.link_id, name).await,
         }
     }
     async fn category_messages(

@@ -351,6 +351,21 @@ impl OpenBaoClient {
 }
 
 impl Session {
+    /// Build a session from a pre-issued, namespace-scoped service token.
+    ///
+    /// Unlike [`OpenBaoClient::login_team`], this performs no login: the token
+    /// is provisioned out of band (a least-privilege token bound to the
+    /// `email-links` namespace policy) and supplied through configuration. The
+    /// `lease` is advisory only; a static token's real lifetime is governed by
+    /// OpenBao, and a rejected token surfaces as [`Cause::Authentication`].
+    pub fn from_static_token(token: SecretString, namespace: String, lease: Duration) -> Self {
+        Self {
+            token,
+            namespace: Some(namespace),
+            lease,
+        }
+    }
+
     /// Token lifetime granted at login, counted from when the response arrived.
     pub fn lease_duration(&self) -> Duration {
         self.lease

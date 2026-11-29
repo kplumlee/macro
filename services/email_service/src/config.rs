@@ -24,6 +24,12 @@ maybe_env_vars! {
     pub struct PosthogApiKey;
     /// PostHog host; defaults to the project's US region.
     pub struct PosthogHost;
+    /// OpenBao endpoint for per-link JMAP mailbox secrets. Provision together
+    /// with `EMAIL_LINKS_OPENBAO_TOKEN`; absent, JMAP links are inoperable.
+    pub struct OpenbaoAddress;
+    /// Pre-issued, least-privilege OpenBao service token bound to the
+    /// `email-links` namespace policy. Secret: never derive Debug.
+    pub struct EmailLinksOpenbaoToken;
 }
 
 #[derive(macro_config::MacroConfig)]
@@ -171,6 +177,12 @@ pub struct Config {
 
     /// PostHog host (optional).
     pub posthog_host: PosthogHost,
+
+    /// OpenBao endpoint for per-link JMAP mailbox secrets (optional).
+    pub openbao_address: OpenbaoAddress,
+
+    /// OpenBao service token for the `email-links` namespace (optional, secret).
+    pub email_links_openbao_token: EmailLinksOpenbaoToken,
 }
 
 impl Config {

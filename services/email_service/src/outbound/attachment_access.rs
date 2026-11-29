@@ -1,5 +1,5 @@
 //! Provider download and file-storage adapters for authorized attachment reads.
-use super::email_api::GmailApi;
+use super::email_api::{GmailApi, JmapApi};
 use email::domain::{
     attachment_access::*,
     draft_attachments::AttachmentError,
@@ -23,6 +23,7 @@ pub struct ProviderAttachmentBytes<A> {
     pub s3: s3_client::S3,
     pub bucket: String,
     pub gmail: GmailApi,
+    pub jmap: JmapApi,
     pub outlook: A,
 }
 impl<A: MailboxAttachmentAccess> AttachmentBytes for ProviderAttachmentBytes<A> {
@@ -57,10 +58,11 @@ impl<A: MailboxAttachmentAccess> AttachmentBytes for ProviderAttachmentBytes<A> 
                 .get_attachment(record.link.id, &record.message_provider_id, id)
                 .await
                 .map_err(provider_error),
-            // TODO(jmap): route to the JMAP service once it is composed.
-            UserProvider::Jmap => Err(provider_error(EmailApiError::Permanent {
-                message: "JMAP mailbox service is not yet composed".to_string(),
-            })),
+            UserProvider::Jmap => self
+                .jmap
+                .get_attachment(record.link.id, &record.message_provider_id, id)
+                .await
+                .map_err(provider_error),
             UserProvider::Outlook => self
                 .outlook
                 .download(record.mailbox, &record.message_provider_id, id)

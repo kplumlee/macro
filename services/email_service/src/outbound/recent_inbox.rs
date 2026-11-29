@@ -26,7 +26,7 @@ use models_email::service::link::UserProvider;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::email_api::GmailApi;
+use super::email_api::{GmailApi, JmapApi};
 
 #[cfg(test)]
 mod test;
@@ -80,6 +80,9 @@ pub struct ProviderRecentInbox<R, T, L> {
     /// mailbox's allowance, so sync and user writes keep the slots and units
     /// held for them.
     pub gmail_window: GmailApi,
+    /// JMAP reads go straight to the mailbox's Stalwart server; there is no
+    /// provider request budget, so no separate live/window split is needed.
+    pub jmap: JmapApi,
     pub outlook: MailboxApiService<R, T, L>,
 }
 
@@ -99,10 +102,9 @@ where
                 gmail_recent_messages(&self.gmail, &self.gmail_window, mailbox.key.link_id, read)
                     .await?
             }
-            // TODO(jmap): route to the JMAP service once it is composed.
-            UserProvider::Jmap => return Err(EmailApiError::Permanent {
-                message: "JMAP mailbox service is not yet composed".to_string(),
-            }),
+            UserProvider::Jmap => {
+                jmap_recent_messages(&self.jmap, mailbox.key.link_id, read).await?
+            }
             UserProvider::Outlook => self
                 .outlook
                 .recent_inbox_messages(
@@ -194,6 +196,44 @@ async fn gmail_recent_messages<T: ProviderTokenSource, L: ProviderRequestGate>(
         tracing::warn!(%link_id, failed_message_count = failed, "left out recent Gmail messages that failed to read");
     }
 
+    Ok(messages)
+}
+
+/// Lists the newest message ids in the requested folder, then reads each one.
+///
+/// JMAP has no per-mailbox request budget to wait out, so this is a plain
+/// list-then-read: no gate, no window/live split. A message that fails to read
+/// is left out and counted, mirroring the Gmail path.
+async fn jmap_recent_messages(
+    jmap: &JmapApi,
+    link_id: Uuid,
+    read: RecentRead,
+) -> Result<Vec<Message>, EmailApiError> {
+    let limit = u32::from(read.limit);
+    let label = match read.folder {
+        RecentMailFolder::Inbox => system_labels::INBOX,
+        RecentMailFolder::Sent => system_labels::SENT,
+    };
+    let ids = match read.since {
+        Some(since) => jmap.list_messages_since(link_id, limit, &[label], since).await?,
+        None => jmap.list_messages(link_id, limit, &[label]).await?,
+    };
+
+    let mut messages = Vec::new();
+    let mut failed = 0usize;
+    for id in ids {
+        match jmap.get_message(link_id, &id).await {
+            Ok(Some(message)) => messages.push(message.message),
+            Ok(None) => {}
+            Err(error) => {
+                failed += 1;
+                tracing::debug!(%link_id, error = %error, "could not read a recent JMAP message");
+            }
+        }
+    }
+    if failed > 0 {
+        tracing::warn!(%link_id, failed_message_count = failed, "left out recent JMAP messages that failed to read");
+    }
     Ok(messages)
 }
 

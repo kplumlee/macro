@@ -308,6 +308,23 @@ async fn main() -> anyhow::Result<()> {
         sqs_client.clone(),
         RateBudget::Live,
     );
+    // JMAP provider for the workers: shared repository + OpenBao-backed token
+    // source (see composition::api for the HTTP-side equivalent).
+    let jmap_api = {
+        let secrets = email_service::outbound::email_link_secrets::from_config(
+            config.openbao_address.value(),
+            config.email_links_openbao_token.value(),
+        );
+        let token_source = email_service::outbound::email_api::JmapTokenSource::new(
+            secrets,
+            db.clone(),
+            sqs_client.clone(),
+        );
+        email_service::outbound::email_api::jmap_api(
+            email_api_client::JmapApiClientRepository::new(),
+            token_source,
+        )
+    };
     let outlook_repository = email_api_client::OutlookApiClientRepository::with_gate(Arc::new(
         email_service::outbound::email_api::RedisMicrosoftRequestGate::new(
             redis_conn.clone(),
@@ -474,6 +491,7 @@ async fn main() -> anyhow::Result<()> {
             mailbox_repository.clone(),
             email_service::outbound::mailbox_settings::ProviderMailboxSettings {
                 gmail: email_api_live.clone(),
+                jmap: jmap_api.clone(),
                 outlook: outlook_api.clone(),
             },
         )
@@ -507,6 +525,7 @@ async fn main() -> anyhow::Result<()> {
                     s3: s3_client.clone(),
                     bucket: config.attachment_bucket.to_string(),
                     gmail: email_api_live.clone(),
+                    jmap: jmap_api.clone(),
                     outlook: email_service::outbound::email_api::ProviderMailboxGateway(
                         outlook_api.clone(),
                     ),
@@ -767,6 +786,7 @@ async fn main() -> anyhow::Result<()> {
     ] {
         let db_link_manager = db.clone();
         let email_api_link_manager = email_api_live.clone();
+        let jmap_api_link_manager = jmap_api.clone();
         let auth_service_client_link_manager = auth_service_client.clone();
         let redis_client_link_manager = redis_client.clone();
         let sqs_client_link_manager = sqs_client.clone();
@@ -782,6 +802,7 @@ async fn main() -> anyhow::Result<()> {
                 worker,
                 db_link_manager,
                 email_api_link_manager,
+                jmap_api_link_manager,
                 auth_service_client_link_manager,
                 redis_client_link_manager,
                 sqs_client_link_manager,

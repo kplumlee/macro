@@ -4,7 +4,7 @@ pub(crate) mod api;
 pub mod workers;
 
 use crate::outbound::{
-    email_api::{GmailApi, MicrosoftCredentialsClient},
+    email_api::{GmailApi, JmapApi, MicrosoftCredentialsClient},
     inbox_health::{PgInboxHealth, ProviderInboxHealth},
 };
 use contacts::{
@@ -75,9 +75,14 @@ pub type InboxHealth = InboxHealthService<
     >,
 >;
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "composition wiring: one provider service and client per capability"
+)]
 pub fn inbox_health(
     db: sqlx::PgPool,
     gmail: GmailApi,
+    jmap: JmapApi,
     auth: authentication_service_client::AuthServiceClient,
     redis: crate::util::redis::RedisClient,
     queue: sqs_client::SQS,
@@ -92,6 +97,7 @@ pub fn inbox_health(
         },
         ProviderInboxHealth {
             gmail,
+            jmap,
             outlook: MicrosoftTokens::new(
                 PgMailboxSync::new(db.clone()),
                 MicrosoftCredentialsClient(auth),

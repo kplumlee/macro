@@ -39,14 +39,14 @@ Legend: **G**=gates a user feature · **boot**=blocks startup with placeholder �
 | # | Feature / integration | What it does | Gate (file:line) | Env/field | Plan | Status |
 |---|---|---|---|---|---|---|
 | | **Entitlements / billing** | | | | | |
-| 1 | Plan tier resolver | Free/Premium/Business/Max → gates billing, routine caps, API keys, invite rewards | `RolesTeamsEntitlementSource::entitlement()` `ai_billing/src/outbound/entitlement.rs:178`; `PlanTier::from_roles` `models.rs:156`; compose sites `ai_billing/src/composition.rs:102,127,155,217` | Postgres roles + `team.enterprise` col | (c) decorator | PLANNED |
-| 2 | Paid-model access | Paid vs free LLM in chat/agents | `permissions.contains(ReadProfessionalFeatures)` `chat/src/inbound/http/extractors.rs:71`; `agent_inmem/src/domain/model_access.rs:151` | roles→perms (indep SQL `roles_and_permissions/src/outbound/pgpool.rs:74`) | (c) decorator | PLANNED |
+| 1 | Plan tier resolver | Free/Premium/Business/Max → gates billing, routine caps, API keys, invite rewards | `RolesTeamsEntitlementSource::entitlement()` `ai_billing/src/outbound/entitlement.rs:178`; `PlanTier::from_roles` `models.rs:156`; compose sites `ai_billing/src/composition.rs:102,127,155,217` | Postgres roles + `team.enterprise` col | (c) decorator | DONE |
+| 2 | Paid-model access | Paid vs free LLM in chat/agents | `permissions.contains(ReadProfessionalFeatures)` `chat/src/inbound/http/extractors.rs:71`; `agent_inmem/src/domain/model_access.rs:151` | roles→perms (indep SQL `roles_and_permissions/src/outbound/pgpool.rs:74`) | (c) decorator | DONE |
 | 3 | AI usage metering | Admission/counting of AI spend | `AiUsageEnforcement` `ai_usage/src/domain/counting.rs:13`; env `ENABLE_AI_USAGE_ENFORCEMENT` | unset ⇒ Disabled (already) | (a) already off | DOC |
 | 4 | AI usage settlement (Stripe charges) | Overage billing, auto-reload | `AiUsageBilling` `ai_billing/src/domain/models.rs:20`; env `ENABLE_AI_USAGE_BILLING` | unset ⇒ Disabled (already) | (a) already off | DOC |
 | 5 | Stripe (`stripe_inbox`) | Subscription webhooks → roles | caller in `authentication_service`; `STRIPE_*` placeholders | never fires in self-host | (c) via #1/#2 | DOC |
-| 6 | Per-user doc/chat quota | 10 docs / 10 msgs hard cap | `MAXIMUM_USER_QUOTA` const `user_quota/src/lib.rs:57` | static const, no plan input | (c) raise under switch | PLANNED |
+| 6 | Per-user doc/chat quota | 10 docs / 10 msgs hard cap | `MAXIMUM_USER_QUOTA` const `user_quota/src/lib.rs:57` | static const, no plan input | (c) raise under switch | DONE |
 | | **Feature flags / analytics** | | | | | |
-| 7 | Feature flags (#1 silent gate) | Gate rollout of ~28 backend features | PostHog remote built in Local w/ placeholder key ⇒ `.load()` fails ⇒ `enable-*` fail-CLOSED | `POSTHOG_API_KEY` placeholder; compose sites listed §2 | (c) static impl | PLANNED |
+| 7 | Feature flags (#1 silent gate) | Gate rollout of ~28 backend features | PostHog remote built in Local w/ placeholder key ⇒ `.load()` fails ⇒ `enable-*` fail-CLOSED | `POSTHOG_API_KEY` placeholder; compose sites listed §2 | (c) static impl | DONE |
 | 8 | Frontend flags | ~50 web features default-off in prod bundle | `apps/web/src/lib/core/constant/featureFlags.ts`; no PostHog key ⇒ default-only | `VITE_POSTHOG_API_KEY` absent | (c) `SELF_HOST` const | PLANNED |
 | 9 | Product analytics (`analytics_client`) | GA/Meta/PostHog events | all `Option`, `BackgroundSender` | no-op unconfigured | (a) inert | DOC |
 | | **AI / LLM** | | | | | |
@@ -92,14 +92,14 @@ Legend: **G**=gates a user feature · **boot**=blocks startup with placeholder �
 
 ## 2. Build detail (per feature) — filled as built
 
-### Feature flags (#7/#8) — the #1 silent gate — PLANNED
+### Feature flags (#7 backend DONE; #8 frontend PLANNED) — the #1 silent gate
 - **Problem:** Every composition root builds the *remote* `PostHogFeatureFlags` in all environments incl. Local, with the placeholder key `local-posthog-project-key`. That key has no project ⇒ `.load()` returns `Err` on every call. `enable-*` callers fail **closed** (feature silently off); `disable-*` kill switches fail **open** (fine). So ~28 backend features + ~50 frontend features are silently disabled, and each box leaks the real Macro user ID to `us.i.posthog.com`.
 - **Fix:** new `crates/feature_flags/src/outbound/static_flags.rs` — `StaticFeatureFlags { default, overrides }` implementing both `FeatureFlags` and `ServiceFeatureFlags`; `.load()` never fails. Select it at each composition root when `SELFHOST_ALL_FEATURES=true`. Default `true`; allowlist kept **off**: `enable-composer-auto-mode` (employees-only experiment), `contacts-list-reads`, `contacts-list-writes` (storage-migration ramp — flips data source), `enable-code-execution-egress-proxy` (needs forwarder host), `sync-via-gateway` (frontend; needs DSS sync socket). `disable-*` keys forced `false`.
 - **Composition points changed:** `services/agent_harness_service/src/lib.rs:734,2173`, `scheduling.rs:755`, `cognition/server.rs:941`; `services/contacts_service/src/main.rs:102`; `services/document_storage_service/src/server.rs:459`; `services/authentication_service/src/server.rs:262`; `services/email_service/src/outlook_flags.rs:50`; `crates/connectors/src/composition.rs:204`; `crates/ai_tools/src/build_context.rs:99`; `services/email_focus_worker/src/main.rs:90`.
 - **Frontend:** `SELF_HOST` build constant → `defineFlag` default in `apps/web/src/lib/core/constant/featureFlags.ts`, same allowlist.
 - **Caveat:** `enable-passwords-v1` also needs the password provider configured (OpenBao) — flag-on alone doesn't finish Passwords; deploy agent's OpenBao bring-up completes it.
 
-### Entitlements (#1/#2/#6) — PLANNED
+### Entitlements (#1/#2/#6) — DONE
 - Two decorators behind `SELFHOST_ALL_FEATURES`: roles/permissions service returns the paid role+permission set; `EntitlementSource` returns Max+unlimited. `MAXIMUM_USER_QUOTA` branched to unlimited under the switch. AI metering/settlement already Disabled (no change).
 
 ### AI/LLM (#10/#11/#26) — PLANNED

@@ -41,13 +41,23 @@ pub struct MaximumUserQuota {
 }
 
 impl MaximumUserQuota {
-    /// Get the maximum number of documents a user can create
+    /// Get the maximum number of documents a user can create.
+    ///
+    /// Self-host treats every user as unlimited (off by default).
     pub fn documents(&self) -> u32 {
+        if macro_env::selfhost_all_features() {
+            return u32::MAX;
+        }
         self.documents
     }
 
-    /// Get the maximum number of AI chat messages a user can send
+    /// Get the maximum number of AI chat messages a user can send.
+    ///
+    /// Self-host treats every user as unlimited (off by default).
     pub fn ai_chat_messages(&self) -> u32 {
+        if macro_env::selfhost_all_features() {
+            return u32::MAX;
+        }
         self.ai_chat_messages
     }
 }

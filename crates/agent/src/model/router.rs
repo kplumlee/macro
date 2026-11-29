@@ -416,30 +416,49 @@ impl ModelRouter {
     /// `with_openai_provider` on the returned router to add more.
     pub fn try_from_env() -> Result<ModelRouter<MeteredHttpClient>, AgentError> {
         let env = ApiKeys::new()?;
+        // Self-host / BYO-gateway: route the native Anthropic and OpenAI
+        // clients at an OpenAI-compatible proxy (e.g. LiteLLM) when these are
+        // set. Unset -> the providers' own hosts (upstream behavior). rig's
+        // own from_env reads the same two names; the router builds explicitly,
+        // so it must apply them itself.
+        let anthropic_base_url = macro_env_var::optional_read_env_var("ANTHROPIC_BASE_URL")
+            .ok()
+            .flatten();
+        let openai_base_url = macro_env_var::optional_read_env_var("OPENAI_BASE_URL")
+            .ok()
+            .flatten();
         // No executions may hide below the financial HTTP boundary.
         let http = ReqwestClient::builder()
             .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| rig_core::http_client::Error::Instance(Box::new(error)))?;
-        let anthropic = anthropic::Client::builder()
+        let anthropic_builder = anthropic::Client::builder()
             .api_key(env.anthropic_api_key.to_string())
             .http_client(AnthropicPromptLayout::new(MeteredHttpClient::new(
                 http.clone(),
                 ANTHROPIC_PROVIDER,
                 WireProtocol::Anthropic,
-            )))
-            .build()?;
+            )));
+        let anthropic_builder = match anthropic_base_url.as_deref() {
+            Some(url) => anthropic_builder.base_url(url),
+            None => anthropic_builder,
+        };
+        let anthropic = anthropic_builder.build()?;
         // Default base URL is api.openai.com; OpenAI's GPT models use
         // Responses API so reasoning models get max_output_tokens.
-        let openai = openai::Client::builder()
+        let openai_builder = openai::Client::builder()
             .api_key(env.openai_api_key.to_string())
             .http_client(MeteredHttpClient::new(
                 http.clone(),
                 OPENAI_PROVIDER,
                 WireProtocol::Responses,
-            ))
-            .build()?;
+            ));
+        let openai_builder = match openai_base_url.as_deref() {
+            Some(url) => openai_builder.base_url(url),
+            None => openai_builder,
+        };
+        let openai = openai_builder.build()?;
         // Cerebras and Fireworks speak the OpenAI Chat Completions API, so they
         // ride the compatible-provider registry: a `<provider>/` segment routes
         // to the client registered under that name. Gemini uses GenerateContent

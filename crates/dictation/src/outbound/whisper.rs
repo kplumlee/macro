@@ -42,9 +42,16 @@ struct VerboseTranscription {
 }
 
 impl WhisperTranscriber {
-    /// Construct once at startup against the public OpenAI API.
+    /// Construct once at startup.
+    ///
+    /// Points at the public OpenAI API by default, or at a self-hosted
+    /// OpenAI-compatible transcription server (e.g. faster-whisper) when
+    /// `WHISPER_BASE_URL` is set. Unset -> upstream behavior.
     pub fn new(api_key: &OpenaiApiKey) -> Result<Self, WhisperConfigError> {
-        Self::with_api_base(api_key, None)
+        let api_base = macro_env_var::optional_read_env_var("WHISPER_BASE_URL")
+            .ok()
+            .flatten();
+        Self::with_api_base(api_key, api_base.as_deref())
     }
 
     /// Construct against a custom API base, e.g. a test server.

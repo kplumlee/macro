@@ -1188,6 +1188,7 @@ dependencies = [
  "chrono",
  "macro_authorization",
  "macro_db_migrator",
+ "macro_env",
  "macro_user_id",
  "macro_uuid",
  "roles_and_permissions",
@@ -18039,6 +18040,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "macro_db_migrator",
+ "macro_env",
  "macro_user_id",
  "non_empty",
  "sqlx",
@@ -22803,6 +22805,7 @@ dependencies = [
 name = "user_quota"
 version = "0.1.0"
 dependencies = [
+ "macro_env",
  "serde",
  "utoipa",
  "workspace-hack",

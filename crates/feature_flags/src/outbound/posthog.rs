@@ -143,6 +143,9 @@ impl PostHogFeatureFlags {
 
 impl FeatureFlags for PostHogFeatureFlags {
     async fn load(&self, user_id: &MacroUserIdStr<'_>) -> Result<FlagSnapshot, Report> {
+        if let Some(snapshot) = crate::domain::selfhost_override() {
+            return Ok(snapshot);
+        }
         tokio::time::timeout(self.timeout, self.evaluate(user_id.as_ref()))
             .await
             .map_err(|_| LoadError::Timeout)?
@@ -151,6 +154,9 @@ impl FeatureFlags for PostHogFeatureFlags {
 
 impl ServiceFeatureFlags for PostHogFeatureFlags {
     async fn load_service(&self, context: ServiceContext) -> Result<FlagSnapshot, Report> {
+        if let Some(snapshot) = crate::domain::selfhost_override() {
+            return Ok(snapshot);
+        }
         let id = context.distinct_id();
         if id.is_empty() || id.trim() != id {
             return Err(rootcause::report!("Invalid service evaluation context"));

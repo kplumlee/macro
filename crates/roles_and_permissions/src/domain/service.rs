@@ -103,13 +103,18 @@ where
         user_id: &MacroUserIdStr<'_>,
     ) -> Result<std::collections::HashSet<super::model::PermissionId>, UserRolesAndPermissionsError>
     {
-        Ok(self
+        let mut permissions: std::collections::HashSet<super::model::PermissionId> = self
             .user_roles_and_permissions_repository
             .get_user_permissions(user_id)
             .await?
             .into_iter()
             .map(|p| p.id)
-            .collect())
+            .collect();
+        // Self-host: grant every capability (off by default).
+        if macro_env::selfhost_all_features() {
+            permissions.extend(super::model::PermissionId::all());
+        }
+        Ok(permissions)
     }
 
     #[tracing::instrument(skip(self), err)]
@@ -117,8 +122,15 @@ where
         &self,
         user_id: &MacroUserIdStr<'_>,
     ) -> Result<std::collections::HashSet<RoleId>, UserRolesAndPermissionsError> {
-        self.user_roles_and_permissions_repository
+        let mut roles = self
+            .user_roles_and_permissions_repository
             .get_user_roles(user_id)
-            .await
+            .await?;
+        // Self-host: look like a top-tier paid subscriber (off by default).
+        if macro_env::selfhost_all_features() {
+            roles.insert(RoleId::ProfessionalSubscriber);
+            roles.insert(RoleId::SubMax);
+        }
+        Ok(roles)
     }
 }

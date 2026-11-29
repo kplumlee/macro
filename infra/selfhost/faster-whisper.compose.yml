@@ -1,0 +1,48 @@
+# Self-hosted OpenAI-compatible speech-to-text for Macro dictation (and,
+# optionally, call transcription). FEATURES.md #26 / #25.
+#
+# Serves POST /v1/audio/transcriptions for model "whisper-1", which is exactly
+# what crates/dictation expects. The dictation code reads WHISPER_BASE_URL
+# (added on selfhost/features); set in macro-prod.env:
+#   WHISPER_BASE_URL=http://faster-whisper:8000/v1
+# No API key is required by the server, but the Macro side still needs a
+# non-empty OPENAI_API_KEY to construct the client (any placeholder works).
+#
+# Model id mapping: Macro always asks for "whisper-1". speaches/faster-whisper
+# serves whatever model name is requested if it is downloadable; alias or
+# preload "whisper-1" -> a real CTranslate2 model (e.g. Systran/faster-whisper-
+# small or -medium) via WHISPER__MODEL / preload below, OR front it so the
+# "whisper-1" request resolves. Simplest: set the default model and allow the
+# server to accept the requested id. Validate once with a real dictation clip.
+#
+# CPU variant pinned below (rvnops runs Ollama/LiteLLM on CPU). For the RTX
+# 3050, switch the image to the CUDA tag and add the nvidia runtime + a GPU
+# device reservation; small/medium models fit well under the 3050's VRAM.
+
+services:
+  faster-whisper:
+    image: ghcr.io/speaches-ai/speaches:0.7.0-cpu
+    restart: unless-stopped
+    environment:
+      # Preload a concrete model so the first request is warm. The request's
+      # "whisper-1" is accepted; this is the weight actually used.
+      - WHISPER__MODEL=Systran/faster-whisper-medium
+      - WHISPER__INFERENCE_DEVICE=cpu
+      - WHISPER__COMPUTE_TYPE=int8
+    volumes:
+      - faster_whisper_models:/home/ubuntu/.cache/huggingface   # model cache (durable)
+    expose:
+      - "8000"
+    deploy:
+      resources:
+        limits:
+          memory: 4g
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+volumes:
+  faster_whisper_models:

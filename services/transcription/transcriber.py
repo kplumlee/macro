@@ -47,6 +47,24 @@ logger = logging.getLogger("macro-transcriber")
 MACRO_API_URL = os.environ.get("MACRO_API_URL", "http://localhost:8080")
 INTERNAL_CALL_SECRET = os.environ.get("INTERNAL_CALL_SECRET", "")
 
+# Self-host: when TRANSCRIPTION_STT_BASE_URL names an OpenAI-compatible
+# speech-to-text server (e.g. a faster-whisper server), transcribe through it
+# instead of LiveKit Cloud inference. Unset -> the default deepgram/nova-3
+# inference path is used unchanged. The openai plugin is imported lazily so
+# the default path needs no extra dependency.
+def _selfhost_stt():
+    base_url = os.environ.get("TRANSCRIPTION_STT_BASE_URL")
+    if not base_url:
+        return None
+    from livekit.plugins import openai as openai_plugin
+
+    return openai_plugin.STT(
+        base_url=base_url,
+        model=os.environ.get("TRANSCRIPTION_STT_MODEL", "whisper-1"),
+        api_key=os.environ.get("TRANSCRIPTION_STT_API_KEY", "sk-local"),
+        language=os.environ.get("TRANSCRIPTION_STT_LANGUAGE") or None,
+    )
+
 # Cosine distance threshold for in-call Resemblyzer speaker clustering.
 # Lower = stricter / more new diarized ids; higher = looser / more reuse.
 VOICE_CLUSTER_DISTANCE_THRESHOLD = 0.30
@@ -159,7 +177,8 @@ class Transcriber(Agent):
     ):
         super().__init__(
             instructions="Transcribe user speech.",
-            stt=inference.STT(
+            stt=_selfhost_stt()
+            or inference.STT(
                 "deepgram/nova-3",
                 language="multi",
                 extra_kwargs={

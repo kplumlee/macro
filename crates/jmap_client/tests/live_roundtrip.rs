@@ -275,3 +275,108 @@ async fn cleanup_subject(client: &JmapClient, subject: &str) {
         }
     }
 }
+
+#[tokio::test]
+async fn import_blob_submit_and_filtered_query() {
+    let Some((url, user, pass)) = creds() else {
+        eprintln!("skipping: STALWART_TEST_* not set");
+        return;
+    };
+    let client = JmapClient::connect_basic(&url, &user, &pass)
+        .await
+        .expect("connect");
+
+    let mailboxes = client.list_mailboxes().await.expect("list mailboxes");
+    let role_id = |role: &str| {
+        mailboxes
+            .iter()
+            .find(|m| m.role.as_deref() == Some(role))
+            .map(|m| m.id.clone())
+    };
+    let drafts = role_id("drafts").expect("drafts mailbox");
+    let sent = role_id("sent").expect("sent mailbox");
+
+    let identity = client
+        .identity_for_address(&user)
+        .await
+        .expect("identities")
+        .expect("an identity for the mailbox address");
+
+    // A real RFC 822 message with an HTML body, the shape the adapter's
+    // SendRequest::build_mime produces. CRLF line endings per RFC 5322.
+    let token = unique_token();
+    let mime = [
+        format!("From: {user}"),
+        format!("To: {user}"),
+        format!("Subject: {token}"),
+        format!("Message-ID: <{token}@macro-dev.invalid>"),
+        "Date: Mon, 01 Jan 2024 00:00:00 +0000".to_string(),
+        "MIME-Version: 1.0".to_string(),
+        "Content-Type: text/html; charset=utf-8".to_string(),
+        String::new(),
+        "<p>Macro JMAP import self-test. Safe to delete.</p>".to_string(),
+    ]
+    .join("\r\n")
+    .into_bytes();
+
+    // Upload the blob, import it as a draft, then submit it.
+    let blob_id = client
+        .upload_blob("message/rfc822", mime)
+        .await
+        .expect("upload blob");
+    assert!(!blob_id.is_empty(), "upload returned no blob id");
+
+    let imported = client
+        .import_email(&blob_id, &[&drafts], &[keyword::DRAFT])
+        .await
+        .expect("import email");
+    assert!(!imported.id.is_empty(), "import returned no id");
+
+    client
+        .submit_email(&imported.id, &identity.id, &drafts, &sent)
+        .await
+        .expect("submit email");
+
+    // The delivered copy arrives with the HTML body intact.
+    let received = poll_for_received(&client, &token, &sent)
+        .await
+        .expect("delivered copy did not arrive within timeout");
+    let full = client
+        .get_emails(&[&received.id], true)
+        .await
+        .expect("get with body")
+        .into_iter()
+        .next()
+        .expect("one email");
+    let html: String = full
+        .html_body
+        .iter()
+        .filter_map(|p| p.part_id.as_ref())
+        .filter_map(|pid| full.body_values.get(pid))
+        .map(|v| v.value.clone())
+        .collect();
+    assert!(
+        html.contains("import self-test"),
+        "HTML body did not round-trip through import"
+    );
+
+    // The generalized filtered query finds the sent copy in the Sent mailbox.
+    let in_sent = client
+        .query_emails_filtered(Some(serde_json::json!({ "inMailbox": sent })), 0, 50, false)
+        .await
+        .expect("filtered query");
+    let sent_refs: Vec<&str> = in_sent.ids.iter().map(String::as_str).collect();
+    let sent_emails = client
+        .get_emails(&sent_refs, false)
+        .await
+        .expect("get sent");
+    assert!(
+        sent_emails
+            .iter()
+            .any(|e| e.subject.as_deref() == Some(token.as_str())),
+        "sent copy not found via filtered query"
+    );
+
+    // Cleanup every copy we created.
+    cleanup_subject(&client, &token).await;
+}

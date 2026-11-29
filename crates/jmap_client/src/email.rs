@@ -453,3 +453,97 @@ impl JmapClient {
         Ok(())
     }
 }
+
+/// Identifiers returned by a successful `Email/import`.
+#[derive(Debug, Clone)]
+pub struct ImportedEmail {
+    /// The new email's account-scoped id.
+    pub id: String,
+    /// The thread the server assigned (JMAP threads by References/Subject).
+    pub thread_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct EmailImportResponse {
+    #[serde(default)]
+    created: BTreeMap<String, Value>,
+    #[serde(rename = "notCreated", default)]
+    not_created: BTreeMap<String, SetError>,
+}
+
+impl JmapClient {
+    /// Query email ids, newest first, with an arbitrary JMAP filter and
+    /// optional thread collapsing. `query_emails` is the single-mailbox case.
+    pub async fn query_emails_filtered(
+        &self,
+        filter: Option<Value>,
+        position: u64,
+        limit: u32,
+        collapse_threads: bool,
+    ) -> Result<EmailQueryPage, JmapError> {
+        let mut args = json!({
+            "accountId": self.account_id(),
+            "sort": [{ "property": "receivedAt", "isAscending": false }],
+            "position": position,
+            "limit": limit,
+            "calculateTotal": true,
+            "collapseThreads": collapse_threads,
+        });
+        if let Some(filter) = filter {
+            args["filter"] = filter;
+        }
+        self.call_single(&[capability::CORE, capability::MAIL], "Email/query", args)
+            .await
+    }
+
+    /// Import an already-uploaded RFC 822 blob as an email into the given
+    /// mailboxes with the given keywords, returning its id and thread id.
+    pub async fn import_email(
+        &self,
+        blob_id: &str,
+        mailbox_ids: &[&str],
+        keywords: &[&str],
+    ) -> Result<ImportedEmail, JmapError> {
+        let mailboxes: serde_json::Map<String, Value> = mailbox_ids
+            .iter()
+            .map(|id| ((*id).to_string(), Value::Bool(true)))
+            .collect();
+        let kw: serde_json::Map<String, Value> = keywords
+            .iter()
+            .map(|k| ((*k).to_string(), Value::Bool(true)))
+            .collect();
+        let args = json!({
+            "accountId": self.account_id(),
+            "emails": {
+                "import": {
+                    "blobId": blob_id,
+                    "mailboxIds": Value::Object(mailboxes),
+                    "keywords": Value::Object(kw),
+                }
+            }
+        });
+        let result: EmailImportResponse = self
+            .call_single(&[capability::CORE, capability::MAIL], "Email/import", args)
+            .await?;
+        if let Some(err) = result.not_created.get("import") {
+            return Err(JmapError::Set {
+                error_type: err.error_type.clone(),
+                description: err.description.as_deref().map(sanitize_error_body),
+            });
+        }
+        let created = result
+            .created
+            .get("import")
+            .ok_or_else(|| JmapError::Protocol("Email/import created no email".into()))?;
+        let id = created
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| JmapError::Protocol("Email/import returned no id".into()))?
+            .to_string();
+        let thread_id = created
+            .get("threadId")
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
+        Ok(ImportedEmail { id, thread_id })
+    }
+}

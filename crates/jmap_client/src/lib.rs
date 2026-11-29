@@ -54,6 +54,7 @@ pub struct JmapClient {
     authorization: HeaderValue,
     api_url: String,
     download_url: String,
+    upload_url: Option<String>,
     event_source_url: Option<String>,
     account_id: String,
     session_state: Option<String>,
@@ -122,6 +123,10 @@ impl JmapClient {
             http,
             api_url: swap_origin(&session.api_url, &base)?,
             download_url: swap_origin(&session.download_url, &base)?,
+            upload_url: match session.upload_url {
+                Some(ref u) => Some(swap_origin(u, &base)?),
+                None => None,
+            },
             event_source_url: match session.event_source_url {
                 Some(ref u) => Some(swap_origin(u, &base)?),
                 None => None,

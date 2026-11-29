@@ -92,6 +92,7 @@ members = [
   "crates/generic_email_domains",
   "crates/git_patch",
   "crates/gmail_client",
+  "crates/jmap_client",
   "crates/gmail_emulator",
   "crates/google_token",
   "crates/graphql_activity",

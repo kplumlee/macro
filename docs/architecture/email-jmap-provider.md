@@ -23,7 +23,7 @@ The seams, bottom to top:
 | Seam | Location | What JMAP adds |
 | --- | --- | --- |
 | Wire client | new crate `crates/jmap_client` | A thin JMAP/RFC 8620+8621 client: session, `Mailbox/get`, `Email/query`, `Email/get`, `Email/changes`, `Thread/get`, `Email/set`, blob download, `Identity/get`, `EmailSubmission/set`, EventSource. Mirrors `crates/gmail_client`. |
-| Capability adapter | new `crates/email_api_client/src/outbound/jmap/` behind feature `outbound-jmap` | Implements the `email_api_client::domain::ports` capability traits by calling the wire client and mapping to the provider-neutral models. Mirrors `outbound/gmail/` and `outbound/outlook/`. |
+| Capability adapter | new `crates/email_api_client/src/outbound/jmap/` behind feature `outbound-jmap` | Today provides `convert.rs` (pure JMAP->Macro mappings, unit-tested). The capability-port trait impls (`JmapApiClientRepository`) that call the wire client and these mappings are the next layer. Mirrors `outbound/gmail/` and `outbound/outlook/`. |
 | Service composition | `services/email_service/src/outbound/email_api/` + `composition*.rs` | A `JmapApi` type alias (`EmailApiClientServiceImpl<JmapApiClientRepository, _, _>`), a `JmapCredentialsClient` implementing `MailboxCredentialGateway`, and a dispatch arm wherever the service branches on `UserProvider`. |
 | Provider enum + DB | `crates/email/src/domain/models/link.rs`, `crates/email_db_client/src/links/types.rs`, a Postgres enum migration | `UserProvider::Jmap` / `DbUserProvider::Jmap` and the `"JMAP"` wire string; per-link `server_url` + auth-principal columns. |
 | Link flow + API | `crates/email/src/domain/mailbox/link_manager`, `services/email_service/src/api/...` | A credential-based link path (server URL + username + secret) parallel to the Google OAuth connect flow. |
@@ -147,20 +147,31 @@ role-less mailbox membership against the desired set.
   JMAP blob endpoint (`downloadUrl` template from the session, substituting
   `accountId`, `blobId`, `type`, `name`). `get_raw_message` downloads the full RFC
   822 source via the same blob mechanism using `Email.blobId`.
-- Message content normalization (`MessageWithCalendarParts`) reuses the shared
-  MIME/calendar parsing; the adapter requests `Email` body parts
-  (`bodyValues`, `htmlBody`, `textBody`, `attachments`, `headers`) in `Email/get`.
+- Message content (`service::message::Message`) is built by mapping JMAP's
+  already-structured `Email` (parsed `from`/`to`/`cc`, decoded `bodyValues`,
+  `attachments` with `blobId`/`type`/`name`/`cid`) onto the model fields - the
+  same field-filling shape Gmail uses from its payload JSON, but without MIME
+  tree-walking since JMAP pre-decomposes the message. The HTML body is passed
+  through the shared `email_utils::sanitize_email_html` (as Gmail does), and
+  `is_sent`/`is_draft` come from the cached mailbox role map. `CalendarPart`s are
+  the `attachments` whose `type` is `text/calendar` (blob id as
+  `provider_attachment_id`). The adapter requests `bodyValues`, `htmlBody`,
+  `textBody`, `attachments` in `Email/get` (see `EMAIL_FULL_PROPERTIES`).
 
 ### Sync cursor and change stream
 
 JMAP `Email/changes` is **account-wide** (like Gmail's history, unlike Outlook's
 per-folder delta), driven by the account `state` string:
 
-- `SyncCursor` carries the JMAP `state` string. `list_changes_page(cursor,
-  page_token)` calls `Email/changes(sinceState)` and returns a `ChangePage` of
-  `created ∪ updated` ids (-> `changed`), `destroyed` ids (-> `removed`), and the
-  new `newState` as the next cursor. `hasMoreChanges: true` -> a continuation
-  `StreamPosition::Continue`, else `Checkpoint`.
+- The cursor is the JMAP account `state` string. Today `SyncCursor` has only a
+  `Gmail(String)` variant and `ChangePage` wraps an `InboxChanges`, not raw id
+  lists, so step 3 **adds a `SyncCursor::Jmap(String)` variant** (an exhaustive-match
+  touchpoint across the workspace). `list_changes_page(cursor, page_token)` then
+  calls `Email/changes(sinceState)` and builds an `InboxChanges` from
+  `created ∪ updated` (changed) and `destroyed` (removed), carrying the new
+  `newState` forward as the cursor; `hasMoreChanges: true` means another page is
+  due before the cursor is caught up. (Confirm the exact `InboxChanges` shape in
+  `email_api_client/src/domain/models/changes.rs` when wiring this.)
 - `get_thread_count` = `Email/query` with a `inMailbox` filter on the inbox role
   (or `Mailbox.totalThreads` when exposed), used for progress.
 - Initial backfill: `list_messages_since` / `list_threads` use `Email/query`

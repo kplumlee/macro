@@ -47,7 +47,7 @@ Legend: **G**=gates a user feature · **boot**=blocks startup with placeholder �
 | 6 | Per-user doc/chat quota | 10 docs / 10 msgs hard cap | `MAXIMUM_USER_QUOTA` const `user_quota/src/lib.rs:57` | static const, no plan input | (c) raise under switch | DONE |
 | | **Feature flags / analytics** | | | | | |
 | 7 | Feature flags (#1 silent gate) | Gate rollout of ~28 backend features | PostHog remote built in Local w/ placeholder key ⇒ `.load()` fails ⇒ `enable-*` fail-CLOSED | `POSTHOG_API_KEY` placeholder; compose sites listed §2 | (c) static impl | DONE |
-| 8 | Frontend flags | ~50 web features default-off in prod bundle | `apps/web/src/lib/core/constant/featureFlags.ts`; no PostHog key ⇒ default-only | `VITE_POSTHOG_API_KEY` absent | (c) `SELF_HOST` const | PLANNED |
+| 8 | Frontend flags | ~50 web features | headless `just stack` build sets MODE=development + VITE_LOCAL_ONLY=true -> onInDev/LOCAL_ONLY flags already ON; no PostHog key so PostHog-only flags use their default | `apps/web/.../featureFlags.ts`; `tooling/.../frontend.rs:223` | (c) already on by build; per-flag `VITE_<FLAG>` override exists | DONE (by build) |
 | 9 | Product analytics (`analytics_client`) | GA/Meta/PostHog events | all `Option`, `BackgroundSender` | no-op unconfigured | (a) inert | DOC |
 | | **AI / LLM** | | | | | |
 | 10 | Agent model router | All AI chat/agents | needs 5 keys at boot `agent/src/model/router.rs:54`; native Anthropic/OpenAI ignore `*_BASE_URL` (router bypasses rig `from_env`) | dummy keys | (b) LiteLLM + code | DONE |
@@ -67,7 +67,7 @@ Legend: **G**=gates a user feature · **boot**=blocks startup with placeholder �
 | | **Calls / transcription / push** | | | | | |
 | 23 | Calls (`call`, LiveKit) | Audio/video calls | `LIVEKIT_SERVER_URL/KEY/SECRET` required `document_storage_service/src/config.rs:45`; URL overridable | placeholder localhost:7880 | (b) LiveKit server | compose ready |
 | 24 | Call recording/egress | Record calls → MP4 | `services/document_storage_service/src/server.rs:875` — off unless 4 `CallRecordingS3*` set | S3 egress | (b)/deploy S3 | DOC→deploy |
-| 25 | Call transcription (`services/transcription`) | Live call transcripts | Python LiveKit-Agents worker; `inference.STT("deepgram/nova-3")` = LiveKit Cloud `transcriber.py:162`; off unless `LIVEKIT_TRANSCRIPTION_AGENT_NAME` set | LiveKit Cloud | (b) faster-whisper + code | **TODO (opt-in)** |
+| 25 | Call transcription (`services/transcription`) | Live call transcripts | Python LiveKit-Agents worker; `inference.STT("deepgram/nova-3")` = LiveKit Cloud `transcriber.py:162`; off unless `LIVEKIT_TRANSCRIPTION_AGENT_NAME` set | LiveKit Cloud | (b) faster-whisper + code | DONE (opt-in; validate live) |
 | 26 | Dictation (`dictation`) | Voice→text input | OpenAI whisper-1 hardwired `server.rs:1502` (base-url only in tests) | `OPENAI_API_KEY` | (b) faster-whisper + code | DONE |
 | 27 | Agent voice STT/TTS | Agent teammates speak in calls | hardcoded `LIVEKIT_INFERENCE_URL` const `speech_gateway.rs:55`, not env | — | (c) off / (d) | DOC |
 | 28 | In-app/websocket notifications | Realtime incl. call ringing | `connection_gateway`+Redis+Kafka | works locally | (a) works | DOC |
@@ -102,7 +102,7 @@ Legend: **G**=gates a user feature · **boot**=blocks startup with placeholder �
 ### Entitlements (#1/#2/#6) — DONE
 - Two decorators behind `SELFHOST_ALL_FEATURES`: roles/permissions service returns the paid role+permission set; `EntitlementSource` returns Max+unlimited. `MAXIMUM_USER_QUOTA` branched to unlimited under the switch. AI metering/settlement already Disabled (no change).
 
-### AI/LLM (#10/#11/#26) — PLANNED
+### AI/LLM (#10 DONE; #26 DONE; #11 opt-in)
 - Router: register LiteLLM via base-url wiring behind config so native Anthropic/OpenAI clients hit `https://litellm.rvnops.io`. Dictation: `WHISPER_BASE_URL` env added. Embeddings: optional `EMBEDDING_BASE_URL` (LiteLLM must return exactly 1536 dims).
 
 ---

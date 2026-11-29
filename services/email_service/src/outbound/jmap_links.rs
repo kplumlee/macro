@@ -138,8 +138,8 @@ impl JmapLinkService {
     ) -> Result<LinkedInbox, JmapLinkError> {
         self.validate(request).await?;
 
-        let email = EmailStr::try_from(request.email.clone())
-            .map_err(|_| JmapLinkError::InvalidAddress)?;
+        let email =
+            EmailStr::try_from(request.email.clone()).map_err(|_| JmapLinkError::InvalidAddress)?;
 
         let now = chrono::Utc::now();
         let link = Link {
@@ -178,6 +178,26 @@ impl JmapLinkService {
                 tracing::error!(error=?error, link_id=%persisted.id, "failed to store the JMAP link secret");
                 JmapLinkError::SecretStore
             })?;
+
+        // Seed the folder-catalog sync stream so the JMAP sync worker's
+        // discovery claims this link and enumerates its folders, exactly as the
+        // Outlook connect path seeds it (services/.../mailbox_init). Without this
+        // row nothing becomes claimable and the mailbox never syncs.
+        sqlx::query!(
+            r#"
+            INSERT INTO email_sync_streams (id, link_id, generation, kind, scope_id)
+            SELECT $1, id, sync_generation, 'folder_catalog', 'mail' FROM email_links WHERE id = $2
+            ON CONFLICT DO NOTHING
+            "#,
+            Uuid::new_v4(),
+            persisted.id
+        )
+        .execute(&self.db)
+        .await
+        .map_err(|error| {
+            tracing::error!(error=?error, link_id=%persisted.id, "failed to seed the JMAP catalog stream");
+            JmapLinkError::Persistence
+        })?;
 
         Ok(LinkedInbox {
             link_id: persisted.id,
@@ -231,11 +251,7 @@ impl JmapLinkService {
     /// Used by unlink to decide whether to remove the stored secret without
     /// touching a delegated-access caller's edge on someone else's inbox.
     #[tracing::instrument(skip(self), fields(%link_id))]
-    pub async fn is_owned_jmap_link(
-        &self,
-        actor: &MacroUserIdStr<'_>,
-        link_id: Uuid,
-    ) -> bool {
+    pub async fn is_owned_jmap_link(&self, actor: &MacroUserIdStr<'_>, link_id: Uuid) -> bool {
         matches!(self.require_owned_jmap_link(actor, link_id).await, Ok(()))
     }
 
@@ -307,7 +323,10 @@ mod test {
     fn connection_round_trips_and_hides_the_master_suffix_in_email() {
         let request = basic_request(Some("admin@example.test"));
         let decoded = JmapConnection::decode(&request.connection().encode()).expect("decode");
-        assert_eq!(decoded.auth_principal, "user@example.test%admin@example.test");
+        assert_eq!(
+            decoded.auth_principal,
+            "user@example.test%admin@example.test"
+        );
         // The stored mailbox address strips the impersonation suffix.
         assert_eq!(decoded.target_address(), "user@example.test");
         assert_eq!(decoded.kind, JmapAuthKind::Basic);

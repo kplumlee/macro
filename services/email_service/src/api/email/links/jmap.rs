@@ -133,17 +133,15 @@ pub async fn connect_jmap_handler(
     let request = request_from_body(body)?;
     let linked = ctx.jmap_links.link(&actor, &fusion_id, &request).await?;
 
-    // Initial sync is NOT enqueued here: JMAP uses the account-wide
-    // list_changes_page model, and the only backfill consumer today is the
-    // Gmail-typed worker, which would fail a JMAP job (require_gmail). Sync
-    // starts once the dedicated JMAP sync worker lands (design doc section 10);
-    // the link is live and a resync will pick it up then.
+    // The link seeds its folder-catalog sync stream, so the dedicated JMAP
+    // sync worker's discovery claims it and begins the backfill without any
+    // enqueue here (JMAP uses the account-wide list_changes_page model).
     Ok((
         StatusCode::CREATED,
         Json(ConnectJmapResponse {
             link_id: linked.link_id,
             email: linked.email,
-            sync_started: false,
+            sync_started: true,
         }),
     )
         .into_response())
@@ -208,11 +206,15 @@ impl IntoResponse for JmapLinkHttpError {
         };
         let message = match self.0 {
             // Don't leak internal detail; the Display strings are already safe.
-            JmapLinkError::SecretStore | JmapLinkError::Persistence => {
-                "internal error".to_string()
-            }
+            JmapLinkError::SecretStore | JmapLinkError::Persistence => "internal error".to_string(),
             other => other.to_string(),
         };
-        (status, Json(ErrorResponse { message: message.into() })).into_response()
+        (
+            status,
+            Json(ErrorResponse {
+                message: message.into(),
+            }),
+        )
+            .into_response()
     }
 }

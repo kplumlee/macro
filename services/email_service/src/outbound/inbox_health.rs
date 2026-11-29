@@ -102,9 +102,7 @@ impl<T: MailboxTokenSource, B: MacroEventBroker, C: ContactsIngress + ContactLis
                     .get_access_token(binding.link.id, freshness)
                     .await
             }
-            UserProvider::Jmap => {
-                self.jmap.get_access_token(binding.link.id, freshness).await
-            }
+            UserProvider::Jmap => self.jmap.get_access_token(binding.link.id, freshness).await,
             UserProvider::Outlook => self
                 .outlook
                 .access_token(

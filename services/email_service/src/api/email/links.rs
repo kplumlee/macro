@@ -1,8 +1,8 @@
 pub(crate) mod access;
 pub(crate) mod calendar;
 pub(crate) mod delete;
-pub(crate) mod jmap;
 pub(crate) mod health_check;
+pub(crate) mod jmap;
 pub(crate) mod list;
 pub(crate) mod resync;
 
@@ -21,8 +21,5 @@ pub fn router() -> Router<ApiContext> {
         )
         .route("/{link_id}/resync", post(resync::resync_link_handler))
         .route("/jmap", post(jmap::connect_jmap_handler))
-        .route(
-            "/jmap/{link_id}/reauth",
-            post(jmap::reauth_jmap_handler),
-        )
+        .route("/jmap/{link_id}/reauth", post(jmap::reauth_jmap_handler))
 }

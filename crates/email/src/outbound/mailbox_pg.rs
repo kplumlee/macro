@@ -8,7 +8,6 @@ use crate::domain::mailbox::*;
 use email_api_client::domain::models::{
     MailFolder, MailboxChangePage, ProviderId, StreamPosition, StreamToken,
 };
-use email_db_client::links::types::DbUserProvider;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -38,17 +37,24 @@ pub struct PgMailboxSync {
     /// second instance (a different provider) never races it for the same work.
     /// The shared commit/ingest paths are keyed by stream/link id and do not
     /// depend on it.
-    pub(super) provider: DbUserProvider,
+    pub(super) provider: &'static str,
 }
 
 impl PgMailboxSync {
     pub fn new(db: PgPool) -> Self {
-        Self::new_for_provider(db, DbUserProvider::Outlook)
+        Self::new_for_provider(db, "OUTLOOK")
+    }
+
+    /// A repository scoped to JMAP links (the dedicated JMAP mailbox-sync
+    /// worker). All claim predicates then match `provider = 'JMAP'`, keeping it
+    /// from racing the Outlook instance over the same rows.
+    pub fn new_jmap(db: PgPool) -> Self {
+        Self::new_for_provider(db, "JMAP")
     }
 
     /// A repository that claims a specific provider's mailbox work. The JMAP
-    /// sync worker uses `DbUserProvider::Jmap`; everything else is Outlook.
-    pub fn new_for_provider(db: PgPool, provider: DbUserProvider) -> Self {
+    /// sync worker uses `"JMAP"`; everything else is `"OUTLOOK"`.
+    fn new_for_provider(db: PgPool, provider: &'static str) -> Self {
         Self {
             db,
             imports_paused: false,
@@ -68,12 +74,13 @@ impl PgMailboxSync {
     /// `Email` state change so the account stream re-reads within seconds; the
     /// `notified_at` stamp keeps the stream due if the event arrives mid-page
     /// (`commit_page` only reschedules a checkpoint whose notification it read).
-    pub async fn notify(&self, link_id: Uuid, sync_generation: i64) -> Result<(), MailboxError> {
+    pub async fn notify(&self, link_id: Uuid) -> Result<(), MailboxError> {
         sqlx::query!(
-            "UPDATE email_sync_streams SET notified_at = clock_timestamp(), next_run_at = LEAST(next_run_at, now()) \
-             WHERE link_id = $1 AND generation = $2 AND kind IN ('folder_catalog','mail_folder','mail_folder_live')",
-            link_id,
-            sync_generation
+            "UPDATE email_sync_streams s SET notified_at = clock_timestamp(), next_run_at = LEAST(s.next_run_at, now()) \
+             FROM email_links l \
+             WHERE s.link_id = l.id AND l.id = $1 AND s.generation = l.sync_generation \
+               AND s.kind IN ('folder_catalog','mail_folder','mail_folder_live')",
+            link_id
         )
         .execute(&self.db)
         .await
@@ -212,14 +219,14 @@ impl MailboxSyncRepository for PgMailboxSync {
                 WITH import_round AS (
                     SELECT s.id, s.notified_traceparent, 0 AS preference
                     FROM email_sync_streams s JOIN email_links l ON l.id = s.link_id
-                    WHERE l.is_sync_active AND NOT l.needs_reauth AND l.mailbox_unavailable_at IS NULL AND l.provider = $2 AND s.generation = l.sync_generation
+                    WHERE l.is_sync_active AND NOT l.needs_reauth AND l.mailbox_unavailable_at IS NULL AND l.provider::text = $2 AND s.generation = l.sync_generation
                         AND s.kind = 'mail_folder' AND NOT s.initial_complete AND s.next_run_at <= now()
                         AND (s.lease_until IS NULL OR s.lease_until < now())
                     ORDER BY s.next_run_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED
                 ), longest_due AS (
                     SELECT s.id, s.notified_traceparent, 1 AS preference
                     FROM email_sync_streams s JOIN email_links l ON l.id = s.link_id
-                    WHERE l.is_sync_active AND NOT l.needs_reauth AND l.mailbox_unavailable_at IS NULL AND l.provider = $2 AND s.generation = l.sync_generation
+                    WHERE l.is_sync_active AND NOT l.needs_reauth AND l.mailbox_unavailable_at IS NULL AND l.provider::text = $2 AND s.generation = l.sync_generation
                         AND s.kind = 'mail_folder' AND s.next_run_at <= now()
                         AND (s.lease_until IS NULL OR s.lease_until < now())
                     ORDER BY s.next_run_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED
@@ -240,7 +247,7 @@ impl MailboxSyncRepository for PgMailboxSync {
             StreamClaim::LongestDue | StreamClaim::LivePass => sqlx::query_as!(ClaimedStream, r#"
             WITH candidate AS (
                 SELECT s.id, s.notified_traceparent FROM email_sync_streams s JOIN email_links l ON l.id = s.link_id
-                WHERE l.is_sync_active AND NOT l.needs_reauth AND l.mailbox_unavailable_at IS NULL AND l.provider = $3 AND s.generation = l.sync_generation
+                WHERE l.is_sync_active AND NOT l.needs_reauth AND l.mailbox_unavailable_at IS NULL AND l.provider::text = $3 AND s.generation = l.sync_generation
                     AND s.kind = $2 AND s.next_run_at <= now()
                     AND (s.lease_until IS NULL OR s.lease_until < now())
                 ORDER BY s.next_run_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED
@@ -511,7 +518,7 @@ impl MailboxSyncRepository for PgMailboxSync {
             WITH candidate AS (
                 SELECT q.link_id,q.generation,q.provider_id,q.notified_traceparent FROM email_message_reconciliation q
                 JOIN email_links l ON l.id = q.link_id
-                WHERE q.generation = l.sync_generation AND l.is_sync_active AND NOT l.needs_reauth AND l.mailbox_unavailable_at IS NULL AND l.provider = $3
+                WHERE q.generation = l.sync_generation AND l.is_sync_active AND NOT l.needs_reauth AND l.mailbox_unavailable_at IS NULL AND l.provider::text = $3
                     AND q.is_import IN (false,$2)
                     AND q.available_at <= now() AND (q.lease_until IS NULL OR q.lease_until < now())
                 ORDER BY q.is_import,q.available_at,q.link_id,q.provider_id LIMIT 1 FOR UPDATE OF q SKIP LOCKED

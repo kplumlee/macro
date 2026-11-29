@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO email_sync_streams (id, link_id, generation, kind, scope_id)\n            SELECT $1, id, sync_generation, 'folder_catalog', 'mail' FROM email_links WHERE id = $2\n            ON CONFLICT DO NOTHING\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0bb98c1c1a59e4847325411407f7ad1c75b0b436f771f1e822a58cef0af3bdf8"
+}

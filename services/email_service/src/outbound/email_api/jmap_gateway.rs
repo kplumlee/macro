@@ -7,9 +7,9 @@
 //! model is account-wide, so the claimed `folder` (the single inbox-scoped sync
 //! stream) is ignored in `changes`.
 
-use email::domain::mailbox::{MailboxError, MailboxGateway, MailboxKey};
 use email::domain::mailbox::commands::MailboxCommandGateway;
 use email::domain::mailbox::projection::MailboxAttachmentAccess;
+use email::domain::mailbox::{MailboxError, MailboxGateway, MailboxKey};
 use email_api_client::domain::models::{
     EmailApiError, MailFolder, MailFolderCatalog, MailboxChangePage, MailboxMessage,
     MailboxOrganization, MessageAction, MessageWriteReceipt, ProviderId, RoundStart, StreamToken,
@@ -35,7 +35,9 @@ impl MailboxGateway for JmapMailboxGateway {
     ) -> Result<MailboxChangePage, EmailApiError> {
         // JMAP is account-wide: the single inbox-scoped stream reads every
         // mailbox at once, so the claimed folder is not a per-folder cursor.
-        self.0.jmap_change_page(mailbox.link_id, position, start).await
+        self.0
+            .jmap_change_page(mailbox.link_id, position, start)
+            .await
     }
 
     async fn message(
@@ -44,7 +46,9 @@ impl MailboxGateway for JmapMailboxGateway {
         id: &ProviderId,
         folders: &[MailFolder],
     ) -> Result<Option<MailboxMessage>, EmailApiError> {
-        self.0.jmap_mailbox_message(mailbox.link_id, id, folders).await
+        self.0
+            .jmap_mailbox_message(mailbox.link_id, id, folders)
+            .await
     }
 
     async fn admitted_requests(&self, _mailbox: MailboxKey) -> Option<u64> {
@@ -60,7 +64,9 @@ impl MailboxCommandGateway for JmapMailboxGateway {
         message: &ProviderId,
         folders: &[MailFolder],
     ) -> Result<Option<MailboxOrganization>, EmailApiError> {
-        self.0.jmap_organization(mailbox.link_id, message, folders).await
+        self.0
+            .jmap_organization(mailbox.link_id, message, folders)
+            .await
     }
 
     async fn apply(

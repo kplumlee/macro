@@ -85,11 +85,15 @@ where
         action: &MessageAction,
         expected_version: Option<&str>,
     ) -> Result<MessageWriteReceipt, EmailApiError> {
-        self.call_with_token(link_id, ApiOperationKind::ModifyMessageLabels, |token| async move {
-            self.repository
-                .apply_action(&token, id, action, expected_version)
-                .await
-        })
+        self.call_with_token(
+            link_id,
+            ApiOperationKind::ModifyMessageLabels,
+            |token| async move {
+                self.repository
+                    .apply_action(&token, id, action, expected_version)
+                    .await
+            },
+        )
         .await
     }
 }

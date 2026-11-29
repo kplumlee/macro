@@ -16,12 +16,12 @@ mod labels;
 pub mod mailbox;
 mod messages;
 pub use messages::SEPARATE_LABEL_WRITES_BELOW;
+#[cfg(feature = "outbound-jmap")]
+mod jmap_sync;
 mod raw_message;
 mod send;
 mod subscription;
 mod sync;
-#[cfg(feature = "outbound-jmap")]
-mod jmap_sync;
 
 #[cfg(test)]
 mod test;

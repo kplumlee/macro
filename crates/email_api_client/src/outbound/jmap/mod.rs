@@ -13,12 +13,12 @@ pub mod convert;
 mod attachments;
 mod blocklist;
 mod contacts;
+pub mod gateway;
 mod labels;
 mod messages;
 mod send;
 mod subscription;
 mod sync;
-pub mod gateway;
 
 #[cfg(test)]
 mod live_test;

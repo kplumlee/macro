@@ -215,7 +215,10 @@ async fn jmap_recent_messages(
         RecentMailFolder::Sent => system_labels::SENT,
     };
     let ids = match read.since {
-        Some(since) => jmap.list_messages_since(link_id, limit, &[label], since).await?,
+        Some(since) => {
+            jmap.list_messages_since(link_id, limit, &[label], since)
+                .await?
+        }
         None => jmap.list_messages(link_id, limit, &[label]).await?,
     };
 

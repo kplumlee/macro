@@ -388,6 +388,44 @@ async fn main() -> anyhow::Result<()> {
             worker_cancellation_token.clone(),
         ));
     }
+    // JMAP (Stalwart) mailbox sync and commands. JMAP is account-wide, so it
+    // runs its own MailboxSyncService over a JMAP-scoped repository; the claim
+    // predicates keep it from racing the Outlook instance. There is no live
+    // import pass (a single account-wide stream), and credentials come from the
+    // OpenBao secret store through jmap_api's token source. The workers idle
+    // when no JMAP links exist, so they are always spawned.
+    {
+        let jmap_repository = email::outbound::mailbox_pg::PgMailboxSync::new_jmap(db.clone());
+        let jmap_gateway = email_service::outbound::email_api::JmapMailboxGateway(jmap_api.clone());
+        let jmap_sync = email::domain::mailbox::MailboxSyncService::new(
+            jmap_repository.clone(),
+            jmap_gateway.clone(),
+            jmap_gateway.clone(),
+            jmap_repository.clone(),
+        );
+        worker_tracker.spawn(email_service::mailbox_sync_worker::run(
+            jmap_sync,
+            worker_cancellation_token.clone(),
+        ));
+        worker_tracker.spawn(email_service::mailbox_sync_worker::run_commands(
+            email::domain::mailbox::commands::MailboxCommandService::new(
+                jmap_repository,
+                jmap_gateway,
+            ),
+            worker_cancellation_token.clone(),
+        ));
+    }
+    // JMAP EventSource push supervisor: one SSE listener per active JMAP link,
+    // lowering new-mail latency from the 2-minute poll floor to seconds. Idle
+    // (claims nothing) when there are no JMAP links.
+    worker_tracker.spawn(email_service::jmap_eventsource::run_jmap_eventsource(
+        db.clone(),
+        email_service::outbound::email_link_secrets::from_config(
+            config.openbao_address.value(),
+            config.email_links_openbao_token.value(),
+        ),
+        worker_cancellation_token.clone(),
+    ));
     let email_api_backfill = compose_email_api(
         db_backfill.clone(),
         config.gmail_gcp_queue.to_string(),

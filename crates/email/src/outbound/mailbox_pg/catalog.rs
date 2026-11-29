@@ -12,7 +12,7 @@ impl PgMailboxSync {
         let row = sqlx::query!(r#"
             WITH candidate AS (
                 SELECT s.id FROM email_sync_streams s JOIN email_links l ON l.id = s.link_id
-                WHERE l.is_sync_active AND l.provider = $2 AND s.generation = l.sync_generation
+                WHERE l.is_sync_active AND l.provider::text = $2 AND s.generation = l.sync_generation
                     AND s.kind = 'folder_catalog' AND s.next_run_at <= now()
                     AND (s.lease_until IS NULL OR s.lease_until < now())
                 ORDER BY s.next_run_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED
@@ -115,7 +115,7 @@ impl PgMailboxSync {
             // Outlook polls each folder's own Graph delta stream. JMAP is
             // account-wide (a single Email/changes cursor), so its stream is
             // created once below rather than per folder.
-            if matches!(self.provider, DbUserProvider::Outlook) {
+            if self.provider == "OUTLOOK" {
                 sqlx::query!(
                     r#"
                 INSERT INTO email_sync_streams (id,link_id,generation,kind,scope_id,next_run_at)
@@ -138,8 +138,10 @@ impl PgMailboxSync {
         // resolve against a real folder. The account always has an Inbox (the
         // catalog reports no mailbox otherwise), so its absence here means a
         // racing recatalog; the next discovery creates the stream.
-        if matches!(self.provider, DbUserProvider::Jmap)
-            && let Some(inbox) = folders.iter().find(|folder| folder.role == FolderRole::Inbox)
+        if self.provider == "JMAP"
+            && let Some(inbox) = folders
+                .iter()
+                .find(|folder| folder.role == FolderRole::Inbox)
         {
             sqlx::query!(
                 r#"

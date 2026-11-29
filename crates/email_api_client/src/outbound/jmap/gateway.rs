@@ -76,7 +76,9 @@ fn delta_token(state: &str) -> StreamToken {
     StreamToken::new(format!("s|{state}"))
 }
 
-fn ids_to_providers(ids: impl IntoIterator<Item = String>) -> Result<Vec<ProviderId>, EmailApiError> {
+fn ids_to_providers(
+    ids: impl IntoIterator<Item = String>,
+) -> Result<Vec<ProviderId>, EmailApiError> {
     ids.into_iter().map(ProviderId::new).collect()
 }
 
@@ -230,7 +232,8 @@ impl JmapApiClientRepository {
             .iter()
             .filter(|m| {
                 email.mailbox_ids.contains_key(&m.id)
-                    && conn.roles.get(&m.id).copied().unwrap_or(FolderRole::Other) == FolderRole::Other
+                    && conn.roles.get(&m.id).copied().unwrap_or(FolderRole::Other)
+                        == FolderRole::Other
             })
             .map(|m| m.name.clone())
             .collect();
@@ -357,7 +360,10 @@ impl JmapApiClientRepository {
             .get_emails(&[id.as_str()], false)
             .await
             .map_err(map_jmap_error)?;
-        let current = email.first().map(|e| e.mailbox_ids.clone()).unwrap_or_default();
+        let current = email
+            .first()
+            .map(|e| e.mailbox_ids.clone())
+            .unwrap_or_default();
         let label_name = |mb: &str| -> Option<String> {
             conn.mailboxes
                 .iter()
@@ -381,7 +387,11 @@ impl JmapApiClientRepository {
         let remove: Vec<&str> = current
             .keys()
             .filter(|mb| {
-                conn.roles.get(mb.as_str()).copied().unwrap_or(FolderRole::Other) == FolderRole::Other
+                conn.roles
+                    .get(mb.as_str())
+                    .copied()
+                    .unwrap_or(FolderRole::Other)
+                    == FolderRole::Other
                     && label_name(mb).is_some_and(|name| !desired.iter().any(|t| t == &name))
             })
             .map(String::as_str)

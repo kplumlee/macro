@@ -18,6 +18,8 @@ export type EmailProvider = 'GMAIL' | 'OUTLOOK';
 export function EmailProviderDialog(
   props: ManagedDialogProps & {
     onSelect: (provider: EmailProvider) => void;
+    /** Shows a credential-based 'other mail (Stalwart / JMAP)' option. */
+    onSelectOther?: () => void;
     disabled?: boolean;
     outlookAvailable: boolean;
   }
@@ -64,6 +66,15 @@ export function EmailProviderDialog(
             >
               Outlook / Microsoft 365
               <OutlookBetaBadge />
+            </Button>
+          </Show>
+          <Show when={props.onSelectOther}>
+            <Button
+              variant="secondary"
+              disabled={props.disabled}
+              onClick={() => props.onSelectOther?.()}
+            >
+              Other mail (Stalwart / JMAP)
             </Button>
           </Show>
           <Button

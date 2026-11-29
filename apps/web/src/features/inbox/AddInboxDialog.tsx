@@ -1,8 +1,14 @@
 import { useAddInboxFlow } from '@core/email-link';
+import { openJmapLinkDialog } from '@core/email-link/JmapLinkDialog';
 import { EmailProviderDialog } from '@core/email-link/ProviderDialog';
 import { fetchEmailConnectionProviders } from '@queries/auth/outlook-link';
 import type { ConsentScopes } from '@service-auth/client';
-import { createEffect, createSignal, onCleanup } from 'solid-js';
+import {
+  createEffect,
+  createSignal,
+  getOwner,
+  onCleanup,
+} from 'solid-js';
 
 type AddInboxRequest = {
   /** The permissions to ask consent for; the mailbox alone when omitted. */
@@ -32,6 +38,7 @@ export const isAddInboxDialogOpen = () => request() !== null;
  */
 export function AddInboxDialog() {
   const addInbox = useAddInboxFlow();
+  const owner = getOwner();
   const [pending, setPending] = createSignal(false);
   // Undefined until the providers read settles. The dialog waits for it, so
   // Outlook never flashes in for a user it isn't offered to, or pops in late.
@@ -74,6 +81,12 @@ export function AddInboxDialog() {
         if (!open) setRequest(null);
       }}
       onSelect={handleConfirm}
+      onSelectOther={() => {
+        // The credential form owns its own flow; close the provider picker
+        // first so only one dialog is open.
+        setRequest(null);
+        openJmapLinkDialog(owner);
+      }}
       disabled={pending()}
       outlookAvailable={outlookAvailable() === true}
     />

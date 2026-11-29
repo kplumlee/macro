@@ -238,6 +238,32 @@ function initConflict(
 export const SIGNATURE_IMAGES_UNRESOLVED_CODE =
   'SIGNATURE_IMAGES_UNRESOLVED' as const;
 
+/** Which scheme the JMAP secret uses. */
+export type JmapAuthMethod = 'basic' | 'api_key';
+
+/** Body for linking a Stalwart/JMAP mailbox with credentials (no OAuth). */
+export interface ConnectJmapRequest {
+  server_url: string;
+  email: string;
+  /** App password or API key. Sent once, stored server-side, never returned. */
+  secret: string;
+  auth_method?: JmapAuthMethod;
+}
+
+export interface ConnectJmapResponse {
+  link_id: string;
+  email: string;
+  sync_started: boolean;
+}
+
+/** Caller-facing outcomes of a JMAP link attempt, mapped from HTTP status. */
+export type JmapConnectErrorCode =
+  | 'INVALID_SERVER'
+  | 'INVALID_CREDENTIALS'
+  | 'NOT_FOUND'
+  | 'UPSTREAM_UNAVAILABLE'
+  | 'HTTP_ERROR';
+
 export const emailClient = {
   settingsOperations: (linkId: string) =>
     emailFetch<MailboxSettingsOperation[]>('/email/settings/operations', {
@@ -612,6 +638,59 @@ export const emailClient = {
         }
       )
     ).map((result) => result);
+  },
+
+  /**
+   * Links a Stalwart/JMAP mailbox with credentials (no OAuth). The secret is
+   * sent once and stored server-side; it is never logged or returned. The
+   * backend validates the credentials by opening a real JMAP session before
+   * the link row is written, so a rejection here means nothing was stored.
+   */
+  async connectJmap(args: ConnectJmapRequest) {
+    return fetchWithToken<ConnectJmapResponse, JmapConnectErrorCode>(
+      `${emailHost}/email/links/jmap`,
+      {
+        method: 'POST',
+        body: JSON.stringify(args),
+        headers: { 'content-type': 'application/json' },
+        // The backend answers with distinct statuses and a safe { message }
+        // body; map each to a code the dialog can branch on while surfacing
+        // the server's own message.
+        errorResponseHandler: async (response) => {
+          const body = (await response.json().catch(() => null)) as {
+            message?: string;
+          } | null;
+          const message = body?.message?.trim() || undefined;
+          switch (response.status) {
+            case 400:
+              return {
+                code: 'INVALID_SERVER',
+                message: message ?? 'That server URL or address was not accepted.',
+              };
+            case 401:
+              return {
+                code: 'INVALID_CREDENTIALS',
+                message: message ?? 'Those credentials were rejected.',
+              };
+            case 404:
+              return {
+                code: 'NOT_FOUND',
+                message: message ?? 'That mailbox was not found on the server.',
+              };
+            case 502:
+              return {
+                code: 'UPSTREAM_UNAVAILABLE',
+                message: message ?? 'The mail server could not be reached.',
+              };
+            default:
+              return {
+                code: 'HTTP_ERROR',
+                message: message ?? `HTTP error! status: ${response.status}`,
+              };
+          }
+        },
+      }
+    );
   },
 
   async healthCheckLinks() {

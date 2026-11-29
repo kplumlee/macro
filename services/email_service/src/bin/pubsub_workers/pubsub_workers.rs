@@ -604,9 +604,13 @@ async fn main() -> anyhow::Result<()> {
             mailbox_repository,
             email_service::outbound::mailbox_projection::MailboxEffects {
                 db: db.clone(),
-                attachments: email_service::outbound::email_api::ProviderMailboxGateway(
-                    outlook_api,
-                ),
+                attachments: email_service::outbound::email_api::ProviderMailboxAttachments {
+                    gmail: email_service::outbound::email_api::GmailMailboxGateway(
+                        email_api_live.clone(),
+                    ),
+                    jmap: email_service::outbound::email_api::JmapMailboxGateway(jmap_api.clone()),
+                    outlook: email_service::outbound::email_api::ProviderMailboxGateway(outlook_api),
+                },
                 invitations: email::outbound::invitation_pg::InvitationPgRepository(db.clone()),
                 broker: macro_event_broker.clone(),
                 notification: notification_ingress_service.clone(),

@@ -252,6 +252,7 @@ pub trait MailboxProjectionEffects: Send + Sync + 'static {
 pub trait MailboxAttachmentAccess: Send + Sync + 'static {
     fn download(
         &self,
+        provider: UserProvider,
         mailbox: MailboxKey,
         message_id: &str,
         attachment_id: &str,

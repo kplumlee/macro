@@ -85,6 +85,7 @@ impl MailboxCommandGateway for JmapMailboxGateway {
 impl MailboxAttachmentAccess for JmapMailboxGateway {
     async fn download(
         &self,
+        _provider: models_email::service::link::UserProvider,
         mailbox: MailboxKey,
         message_id: &str,
         attachment_id: &str,

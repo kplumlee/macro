@@ -65,7 +65,12 @@ impl<A: MailboxAttachmentAccess> AttachmentBytes for ProviderAttachmentBytes<A> 
                 .map_err(provider_error),
             UserProvider::Outlook => self
                 .outlook
-                .download(record.mailbox, &record.message_provider_id, id)
+                .download(
+                    record.link.provider,
+                    record.mailbox,
+                    &record.message_provider_id,
+                    id,
+                )
                 .await
                 .map_err(|e| match e {
                     MailboxError::Provider(e) => provider_error(e),

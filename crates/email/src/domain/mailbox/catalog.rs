@@ -79,6 +79,8 @@ impl<R: InboxCatalogRepository> InboxCatalogService<R> {
                             .next()
                             .is_some_and(|scope| scope.eq_ignore_ascii_case("Calendars.ReadWrite"))
                     }),
+                    // JMAP exposes no calendar scope; do not prompt for one.
+                    UserProvider::Jmap => true,
                 };
                 InboxCatalogEntry {
                     needs_calendar_permission: facts.calendar_disabled || !has_calendar,

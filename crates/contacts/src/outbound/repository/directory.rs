@@ -60,7 +60,8 @@ fn parse_lists(keys: &[String]) -> Vec<ContactList> {
 const INTERACTED_GROUP: [ContactList; 2] = [ContactList::Interacted, ContactList::Invited];
 
 /// The list keys of people search's and the named-people read's third group.
-const INBOX_GROUP: [ContactList; 2] = [ContactList::Gmail, ContactList::Outlook];
+const INBOX_GROUP: [ContactList; 3] =
+    [ContactList::Gmail, ContactList::Outlook, ContactList::Jmap];
 
 fn keys(lists: &[ContactList]) -> Vec<&str> {
     lists.iter().map(AsRef::as_ref).collect()
@@ -420,6 +421,8 @@ impl ContactListReader for DbContactsRepository {
                 .fetch_all(&mut *transaction)
                 .await?
             }
+            // JMAP contacts are not synced; the list is always empty.
+            ContactList::Jmap => Vec::new(),
         };
         transaction.commit().await?;
 

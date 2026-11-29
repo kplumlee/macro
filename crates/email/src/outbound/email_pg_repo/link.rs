@@ -19,6 +19,7 @@ pub(super) async fn link_by_fusionauth_and_macro_id(
     let provider: DbUserProvider = match provider {
         UserProvider::Gmail => DbUserProvider::Gmail,
         UserProvider::Outlook => DbUserProvider::Outlook,
+        UserProvider::Jmap => DbUserProvider::Jmap,
     };
 
     let db_link = sqlx::query_as!(
@@ -53,6 +54,7 @@ pub(super) async fn link_by_fusionauth_email_provider(
     let provider: DbUserProvider = match provider {
         UserProvider::Gmail => DbUserProvider::Gmail,
         UserProvider::Outlook => DbUserProvider::Outlook,
+        UserProvider::Jmap => DbUserProvider::Jmap,
     };
 
     let db_link = sqlx::query_as!(
@@ -270,6 +272,7 @@ impl DbInboxDetailsRow {
             provider: match self.provider {
                 DbUserProvider::Gmail => UserProvider::Gmail,
                 DbUserProvider::Outlook => UserProvider::Outlook,
+                DbUserProvider::Jmap => UserProvider::Jmap,
             },
             is_sync_active: self.is_sync_active,
             needs_reauth: self.needs_reauth,

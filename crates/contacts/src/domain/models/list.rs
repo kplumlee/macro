@@ -34,6 +34,8 @@ pub enum ContactList {
     Gmail,
     /// Known through one of the owner's Outlook inboxes.
     Outlook,
+    /// Known through one of the owner's JMAP (Stalwart) inboxes.
+    Jmap,
 }
 
 /// The provider of a connected inbox, which names the list its contacts join.
@@ -44,6 +46,8 @@ pub enum InboxProvider {
     Gmail,
     /// An Outlook inbox.
     Outlook,
+    /// A JMAP (Stalwart) inbox.
+    Jmap,
 }
 
 impl From<InboxProvider> for ContactList {
@@ -51,6 +55,7 @@ impl From<InboxProvider> for ContactList {
         match provider {
             InboxProvider::Gmail => ContactList::Gmail,
             InboxProvider::Outlook => ContactList::Outlook,
+            InboxProvider::Jmap => ContactList::Jmap,
         }
     }
 }

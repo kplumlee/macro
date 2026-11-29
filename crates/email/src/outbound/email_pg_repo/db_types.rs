@@ -155,6 +155,8 @@ pub enum DbUserProvider {
     Gmail,
     /// Microsoft Outlook and Microsoft 365.
     Outlook,
+    /// A JMAP mailbox (Stalwart).
+    Jmap,
 }
 
 #[derive(Debug, Clone)]

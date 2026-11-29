@@ -57,6 +57,10 @@ impl<A: MailboxAttachmentAccess> AttachmentBytes for ProviderAttachmentBytes<A> 
                 .get_attachment(record.link.id, &record.message_provider_id, id)
                 .await
                 .map_err(provider_error),
+            // TODO(jmap): route to the JMAP service once it is composed.
+            UserProvider::Jmap => Err(provider_error(EmailApiError::Permanent {
+                message: "JMAP mailbox service is not yet composed".to_string(),
+            })),
             UserProvider::Outlook => self
                 .outlook
                 .download(record.mailbox, &record.message_provider_id, id)

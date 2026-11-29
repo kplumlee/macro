@@ -99,6 +99,10 @@ where
                 gmail_recent_messages(&self.gmail, &self.gmail_window, mailbox.key.link_id, read)
                     .await?
             }
+            // TODO(jmap): route to the JMAP service once it is composed.
+            UserProvider::Jmap => return Err(EmailApiError::Permanent {
+                message: "JMAP mailbox service is not yet composed".to_string(),
+            }),
             UserProvider::Outlook => self
                 .outlook
                 .recent_inbox_messages(

@@ -106,6 +106,9 @@ impl<R: InboxHealthRepository, G: InboxHealthGateway> InboxHealthService<R, G> {
                 self.gateway.sync_gmail_contacts(&binding.link).await
             }
             UserProvider::Outlook => self.repository.wake_streams(binding).await,
+            // JMAP push is EventSource/polling, held by the sync worker; no
+            // provider watch to renew here.
+            UserProvider::Jmap => Ok(()),
         }
     }
 

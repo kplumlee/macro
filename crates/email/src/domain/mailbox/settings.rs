@@ -277,6 +277,8 @@ impl<R: MailboxSettingsRepository, G: MailboxSettingsGateway> MailboxSettingsSer
                 })
                 .map(|r| r.sender)
                 .collect(),
+            // Blocked-sender rules are not supported for JMAP mailboxes.
+            UserProvider::Jmap => Vec::new(),
         };
         result.sort();
         result.dedup();

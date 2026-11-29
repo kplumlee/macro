@@ -262,7 +262,7 @@ impl InboxLifecycleRepository for PgMailboxSync {
         }
         let link = current.link_id;
         let result = match current.provider {
-            UserProvider::Gmail => {
+            UserProvider::Gmail | UserProvider::Jmap => {
                 let existing=sqlx::query_scalar!("SELECT id FROM email_backfill_jobs WHERE link_id = $1 AND status IN ('Init','InProgress') LIMIT 1",link).fetch_optional(&mut *tx).await.map_err(failed)?;
                 if let Some(id) = existing {
                     InboxResync {

@@ -37,6 +37,7 @@ impl InboxHealthRepository for PgInboxHealth {
             provider: match row.provider.as_str() {
                 "GMAIL" => UserProvider::Gmail,
                 "OUTLOOK" => UserProvider::Outlook,
+                "JMAP" => UserProvider::Jmap,
                 _ => return Err(MailboxError::Persistence),
             },
             is_sync_active: row.is_sync_active,
@@ -100,6 +101,10 @@ impl<T: MailboxTokenSource, B: MacroEventBroker, C: ContactsIngress + ContactLis
                     .get_access_token(binding.link.id, freshness)
                     .await
             }
+            // TODO(jmap): route to the JMAP service once it is composed.
+            UserProvider::Jmap => Err(EmailApiError::Permanent {
+                message: "JMAP mailbox service is not yet composed".to_string(),
+            }),
             UserProvider::Outlook => self
                 .outlook
                 .access_token(

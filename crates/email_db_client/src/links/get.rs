@@ -535,6 +535,7 @@ pub async fn fetch_readable_owned_inboxes(
             provider: match row.provider {
                 DbUserProvider::Gmail => service::link::UserProvider::Gmail,
                 DbUserProvider::Outlook => service::link::UserProvider::Outlook,
+                DbUserProvider::Jmap => service::link::UserProvider::Jmap,
             },
             sync_generation: row.sync_generation,
             grant_generation: row.grant_generation,

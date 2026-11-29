@@ -30,6 +30,10 @@ where
                 .get_raw_message(record.link.id, &record.message_provider_id)
                 .await
                 .map_err(provider_error),
+            // TODO(jmap): route to the JMAP service once it is composed.
+            UserProvider::Jmap => Err(provider_error(EmailApiError::Permanent {
+                message: "JMAP mailbox service is not yet composed".to_string(),
+            })),
             UserProvider::Outlook => {
                 let message = ProviderId::new(record.message_provider_id.clone())
                     .map_err(|_| AttachmentError::NotFound)?;

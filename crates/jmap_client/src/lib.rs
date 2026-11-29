@@ -152,14 +152,12 @@ impl JmapClient {
             ));
         }
         let account_id = match account_id {
-            Some(id) => {
-                if !session.accounts.contains_key(id) {
-                    return Err(JmapError::Protocol(format!(
-                        "session does not grant access to account {id}"
-                    )));
-                }
-                id.to_string()
-            }
+            // Use the requested account verbatim. A Stalwart service/admin key
+            // can address a mailbox it is granted even when the session lists
+            // only the service account itself (impersonation is not advertised
+            // in `accounts`), so membership is not required; the server rejects
+            // an account the key may not touch and that surfaces as an error.
+            Some(id) => id.to_string(),
             None => session
                 .primary_mail_account()
                 .ok_or_else(|| JmapError::Protocol("session has no primary mail account".into()))?

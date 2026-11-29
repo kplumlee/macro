@@ -444,11 +444,13 @@ Not yet built (reported, not hidden) - remaining for the next pass:
   place: the Outlook stream-claim query (`crates/email/src/outbound/mailbox_pg.rs`)
   is hard-coded `l.provider = 'OUTLOOK'`, so JMAP links are cleanly excluded and
   a JMAP worker can claim on `provider = 'JMAP'` without racing the Outlook one.
-- **EventSource push (step 3).** Per the design (section 3) push is an in-worker
-  EventSource listener to each server (`JmapClient::event_source_url()` is
-  exposed), with `Email/changes` polling as the correctness floor. The listener
-  is a self-contained addition on top of the sync worker; poll-only is correct
-  but higher-latency.
+- **EventSource push listener - DONE (wire mechanism), worker wiring remains.**
+  `JmapClient::open_event_source` + `EventSourceStream`/`StateChange` are built
+  and live-tested against `macro-test` over WireGuard (a StateChange touching
+  `Email` is observed after an import). What remains is driving it from the sync
+  worker: on each `Email` StateChange, run the same incremental `list_changes_page`
+  path a poll runs. `Email/changes` polling stays the correctness floor; the
+  listener only lowers latency.
 - **Minimal UI (step 4).** A "Connect other mail (JMAP / Stalwart)" form in the
   connected-accounts settings (server URL, email, password/API key, admin toggle
   for team admins) calling `POST /email/links/jmap`. Backend is ready.

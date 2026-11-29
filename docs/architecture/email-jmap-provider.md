@@ -372,58 +372,109 @@ service-principal provisioning (needs Kevin's OK). Integration/e2e on a separate
 - Secrets (link app-passwords/API keys, SMTP relay credentials) provisioned in
   OpenBao; never in config or the repo.
 
-## 10. Implementation status (2026-11-29)
+## 10. Implementation status (2026-11-29, 3rd pass)
 
-Delivered and verified against the RVNOPS `macro-test` mailbox:
+Delivered and verified:
 
-- **Wire client (`crates/jmap_client`)** - session/mailbox/email/thread/flags/labels/
-  move/blob-download were already live-tested; this pass added blob **upload**,
-  `Email/import`, and a filtered `Email/query` (the send + backfill primitives).
-  7 unit + 4 live tests pass.
+- **Wire client (`crates/jmap_client`)** - session/mailbox/email/thread/flags/
+  labels/move/blob up+download, `Email/import`, filtered `Email/query`,
+  master-user impersonation. 7 unit + 4 live tests pass against the RVNOPS
+  `macro-test` mailbox (re-run 2026-11-29: `session_and_mailbox_discovery`,
+  `import_blob_submit_and_filtered_query`, `send_read_flag_label_move_and_cleanup`,
+  `master_user_impersonation_is_read_only` all green).
 - **Adapter (`crates/email_api_client/outbound/jmap`, feature `outbound-jmap`)** -
-  the full `JmapApiClientRepository`: the eight `EmailApiClientRepository`
-  capability ports plus raw-message and calendar. Per-link connection encoded in
-  the opaque `AccessToken` (`jmap1:` + base64url JSON, secret redacted in Debug);
-  `JmapClient` cache keyed by `(server, principal)` with eviction on a rejected
-  credential. `SyncCursor::Jmap`. A live adapter test drives
-  send -> sync -> read (HTML round-trip) -> label -> trash -> cleanup. 8 unit +
-  1 live test pass; `clippy -D warnings` clean.
-- **Provider-enum + domain + DB-type layer** - `UserProvider::Jmap` on all three
-  enums (`models_email` api + service, `email` domain), `DbUserProvider::Jmap`
-  (both the `email_db_client` and `email` copies), `GraphqlEmailProvider::Jmap`,
-  `contacts` `InboxProvider::Jmap`/`ContactList::Jmap`, and every exhaustive-match
-  arm across `models_email`, `email`, `email_db_client`, `contacts`,
-  `graphql_email`, and `email_service`. The provider Postgres enum gains `'JMAP'`
-  via migration `20261129000000_email_provider_jmap.sql`
-  (`ALTER TYPE ... ADD VALUE IF NOT EXISTS 'JMAP'`, no sqlx regen needed). These
-  crates compile and their link unit tests pass.
-
-Deferred / not yet wired (reported, not hidden):
-
-- **Secret store for per-link JMAP credentials - a real gap to resolve.** The
-  design (section 4) says the secret goes to OpenBao under the same scheme as the
-  OAuth refresh tokens. In the current code `email_service` reaches **AWS Secrets
-  Manager** (via `secretsmanager_client`, for service-level config) and the
-  **authentication service** (for Gmail OAuth tokens); it has **no per-link
-  mailbox-secret store wired**, and Gmail never stores a secret here (the auth
-  service mints tokens on demand). An `openbao_client` crate exists but is used
-  only by `crates/passwords`. Wiring a per-link secret store into `email_service`
-  (adding the OpenBao client + its address/auth config to composition and
-  `main.rs`, or choosing another store) is a prerequisite for the JMAP token
-  source and is an infrastructure decision, not mechanical wiring.
-- **v1 storage shape:** store the whole encoded `jmap1:` connection string in that
-  secret store keyed by `link_id`. Promoting `server_url` / `auth_principal` /
-  `auth_kind` to real `email_links` columns is a follow-up normalization (keeps
-  SQL query text unchanged, so no sqlx regen now).
-- **`JmapApi` service composition (step 5 tail).** `JmapApi =
+  the full `JmapApiClientRepository` capability ports, per-link `AccessToken`
+  (`jmap1:`) encoding, `JmapClient` cache, `SyncCursor::Jmap`. 8 unit + 1 live
+  adapter test; clippy clean.
+- **Provider enum + DB** - `UserProvider::Jmap` across every enum/match;
+  migration `20261129000000_email_provider_jmap.sql`.
+- **Service composition (step 1, DONE this pass).** `JmapApi =
   EmailApiClientServiceImpl<JmapApiClientRepository, JmapTokenSource,
-  AlwaysAllowRateLimiter>` is not yet defined, and the dispatch structs
-  (`ProviderMessageSource`, the attachment/recent/settings/health dispatchers)
-  have no `jmap` field. Until the token source and that field exist, the nine
-  `email_service` dispatch arms for `UserProvider::Jmap` return
-  `EmailApiError::Permanent("JMAP mailbox service is not yet composed")` (an
-  honest placeholder; the adapter and ports underneath are complete and tested).
-- **Credential link API route + OpenBao write (step 6), minimal UI (step 7),
-  EventSource push worker (step 8), and the separate `stal` dev-instance E2E
-  (step 9)** are not started. The enum migration must be applied to each target
-  database before a JMAP link row can be written.
+  AlwaysAllowRateLimiter>`, composed once in the HTTP server and once in the
+  pubsub workers and routed from all five provider-dispatch structs
+  (`ProviderRecentInbox`, `ProviderAttachmentBytes`, `ProviderMessageSource`,
+  `ProviderMailboxSettings`, `ProviderInboxHealth`). The nine
+  `Permanent("not yet composed")` stubs are gone. `cargo check -p email_service`
+  and `clippy --lib --bins -D warnings` are clean.
+- **Secret store (step 1, DONE this pass).** `email_service::outbound::
+  email_link_secrets` - an `EmailLinkSecretStore` trait with an OpenBao-backed
+  impl, an `Unavailable` fallback, and an in-memory test store. The stored value
+  is the encoded `jmap1:` string; the key is `link_id`. OpenBao is reached with
+  a **static, namespace-scoped service token** (not the per-team JWT login
+  `crates/passwords` uses): `openbao_client::Session::from_static_token` was
+  added so a pre-issued token addresses the KV mount. Email-link secrets live in
+  a dedicated OpenBao **namespace** `email-links` whose KV v2 mount is named
+  `passwords` (the generated client hard-codes that mount path), so the existing
+  read/write/metadata/destroy calls reach it with `X-Vault-Namespace: email-links`.
+  Config: `OPENBAO_ADDRESS` + `EMAIL_LINKS_OPENBAO_TOKEN` (both optional; absent,
+  JMAP links compose against the `Unavailable` store rather than failing
+  startup). `JmapTokenSource` reads the string and returns it verbatim as the
+  `AccessToken`, with the same edge-triggered `needs_reauth` health transitions
+  the Gmail token source uses.
+- **Credential link API (step 2, DONE this pass).** `JmapLinkService`
+  (`outbound/jmap_links.rs`) validates caller credentials by opening a real JMAP
+  session, upserts the `email_links` row, writes the secret under the row id,
+  and supports reauth (overwrite) and secret removal. Routes:
+  `POST /email/links/jmap` (201 + link id, triggers an initial backfill),
+  `POST /email/links/jmap/{link_id}/reauth` (204); `DELETE /email/links/{id}`
+  now also drops the stored JMAP secret. Admin/delegated mode builds a
+  `target%service-principal` login for the session and stored connection while
+  the stored `email_address` stays the target mailbox (privacy model unchanged;
+  `docs/CRM_EMAIL_PRIVACY.md`). Pure unit tests cover principal construction,
+  connection round-trip, and the connect-error mapping.
+
+Not yet built (reported, not hidden) - remaining for the next pass:
+
+- **Sync worker (step 3) - the largest remaining piece.** A JMAP mailbox is
+  synced through the capability ports `MailboxSyncClient::{get_thread_count,
+  list_changes_page}` + `list_threads`/`list_messages[_since]`, which the
+  adapter implements and the live test exercises. There is, however, **no worker
+  that drives them for a non-Gmail provider**: Gmail's `backfill`/`inbox_sync`
+  pubsub workers are Gmail-typed (`BackfillGmail`, `GmailHistoryService`), and
+  the provider-neutral `MailboxSyncService` (used by Outlook) is built around a
+  **per-folder paged** model (`claim_stream`/`FolderPass`/`commit_page`), whereas
+  JMAP `list_changes_page` is **account-wide** and `ChangePage`-shaped (like
+  Gmail history, not Outlook's folder delta). JMAP therefore needs a **dedicated
+  account-wide sync worker** that: (a) on first run backfills via `list_threads`
+  and projects each message through the reusable provider-neutral ingest
+  (`email::domain::mailbox::MailboxIngest`); (b) incrementally applies
+  `list_changes_page(cursor)` (`created`=upsert, `updated`=keyword refresh,
+  `destroyed`=delete) and persists `SyncCursor::Jmap(account_state)`; (c) handles
+  the `cannotCalculateChanges`/`OutdatedCursor` resync signal. Seam already in
+  place: the Outlook stream-claim query (`crates/email/src/outbound/mailbox_pg.rs`)
+  is hard-coded `l.provider = 'OUTLOOK'`, so JMAP links are cleanly excluded and
+  a JMAP worker can claim on `provider = 'JMAP'` without racing the Outlook one.
+- **EventSource push (step 3).** Per the design (section 3) push is an in-worker
+  EventSource listener to each server (`JmapClient::event_source_url()` is
+  exposed), with `Email/changes` polling as the correctness floor. The listener
+  is a self-contained addition on top of the sync worker; poll-only is correct
+  but higher-latency.
+- **Minimal UI (step 4).** A "Connect other mail (JMAP / Stalwart)" form in the
+  connected-accounts settings (server URL, email, password/API key, admin toggle
+  for team admins) calling `POST /email/links/jmap`. Backend is ready.
+- **E2E on a `stal` dev instance (step 5).** Requires: a Macro dev stack with the
+  migration applied and OpenBao provisioned with the `email-links` namespace +
+  KV mount + a least-privilege static token in `EMAIL_LINKS_OPENBAO_TOKEN` (the
+  prod deployment is provisioning the same mount). The underlying mailbox
+  operations (send/sync/read/label/trash/impersonation) are already proven live
+  against `macro-test`; the e2e adds the link API + token source + OpenBao +
+  sync-worker path once the worker (step 3) exists.
+
+### What is needed to go to production (updated)
+
+- **`macro-svc` service principal** (unchanged; Kevin's separate OK): per server,
+  a principal with `impersonate` + JMAP mail scope, API-key auth; admin links use
+  `target%macro-svc` + that key.
+- **OpenBao provisioning** (the prod deployment agent is doing this): namespace
+  `email-links`, a KV v2 mount named `passwords` (`cas_required`), a
+  least-privilege policy over `passwords/*`, and a **static service token** for
+  email_service placed in `EMAIL_LINKS_OPENBAO_TOKEN`; `OPENBAO_ADDRESS` set
+  (`http://openbao:8200` in the compose topology). Include OpenBao in backups.
+  *(Reconciliation note: the coordinator's brief said "KV v2 mount
+  `macro/email-links/`". The generated `openbao_client` hard-codes the mount name
+  `passwords`, so the equivalent reachable shape is the namespace `email-links`
+  with a `passwords` mount. Either the provisioner uses that shape, or the
+  `openbao_client` generated spec gains an `email-links` mount; the adapter code
+  is a one-line namespace constant either way.)*
+- **DB migration**, **dentistnavigator.com instance split** (section 6), and
+  secrets in OpenBao - unchanged from the list above.

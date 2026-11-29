@@ -17,6 +17,7 @@
 
 mod blob;
 mod email;
+mod event_source;
 mod error;
 mod mailbox;
 mod protocol;
@@ -34,6 +35,7 @@ use serde::de::DeserializeOwned;
 use url::Url;
 
 pub use email::*;
+pub use event_source::{EventSourceStream, StateChange};
 pub use error::JmapError;
 pub use mailbox::*;
 pub use protocol::{Invocation, JmapRequest, JmapResponse, MethodError, SetError, capability};

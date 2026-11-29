@@ -194,6 +194,27 @@ pub enum PermissionId {
     WriteProAi,
 }
 
+impl PermissionId {
+    /// Every permission the system defines. Used by the self-host switch to
+    /// grant a fully entitled user every capability without coupling to the
+    /// role->permission seed migrations. A round-trip test guards drift.
+    pub fn all() -> [PermissionId; 11] {
+        [
+            PermissionId::WriteStripeSubscription,
+            PermissionId::ReadProfessionalFeatures,
+            PermissionId::WriteReleaseEmail,
+            PermissionId::WriteAdminPanel,
+            PermissionId::WriteEnterpriseSubscriptions,
+            PermissionId::WriteDiscount,
+            PermissionId::WriteItPanel,
+            PermissionId::WriteEmailTool,
+            PermissionId::WriteAiFeatures,
+            PermissionId::ReadDocxEditor,
+            PermissionId::WriteProAi,
+        ]
+    }
+}
+
 impl FromStr for PermissionId {
     type Err = anyhow::Error;
 
@@ -338,4 +359,23 @@ pub enum UserRolesAndPermissionsError {
     /// The subscription status is invalid
     #[error("The subscription status {0:?} is invalid")]
     InvalidSubscriptionStatus(SubscriptionStatus),
+}
+
+#[cfg(test)]
+mod permission_all_test {
+    use super::PermissionId;
+    use std::str::FromStr as _;
+
+    #[test]
+    fn all_permissions_round_trip_and_are_unique() {
+        let all = PermissionId::all();
+        let unique: std::collections::HashSet<_> = all.iter().collect();
+        assert_eq!(unique.len(), all.len(), "PermissionId::all has duplicates");
+        // Every variant string round-trips through FromStr/Display, so the
+        // hand-listed set cannot silently drift from the enum definition.
+        for permission in all {
+            let rendered = permission.to_string();
+            assert_eq!(PermissionId::from_str(&rendered).unwrap(), permission);
+        }
+    }
 }

@@ -10,6 +10,7 @@ outbound = ["dep:sqlx", "ports"]
 ports = []
 
 [dependencies]
+macro_env = { path = "../macro_env" }
 anyhow = { workspace = true }
 macro_user_id = { path = "../macro_user_id" }
 non_empty = { path = "../non_empty" }

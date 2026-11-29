@@ -177,6 +177,18 @@ where
     #[tracing::instrument(skip(self), err)]
     async fn entitlement(&self, user: &MacroUserIdStr<'_>) -> Result<Entitlement> {
         let user_owned = user.clone().into_owned();
+        // Self-host: every account is fully entitled (top tier, unlimited),
+        // with no Stripe/team lookups. Off by default (upstream unchanged).
+        if macro_env::selfhost_all_features() {
+            return Ok(Entitlement {
+                tier: PlanTier::Max,
+                seat_tiers: vec![PlanTier::Max],
+                unlimited: true,
+                payer: user_owned.clone(),
+                billed_users: vec![user_owned],
+                scope: PayerScope::Personal,
+            });
+        }
         let own_tier = self.tier_of(user).await?;
 
         let teams = self
@@ -250,6 +262,12 @@ where
 
     #[tracing::instrument(skip_all, err)]
     async fn user_plan(&self, user: &MacroUserIdStr<'_>) -> Result<UserPlan> {
+        if macro_env::selfhost_all_features() {
+            return Ok(UserPlan {
+                tier: PlanTier::Max,
+                unlimited: true,
+            });
+        }
         if let Some(seat) = self
             .teams
             .get_user_billed_seat(user)

@@ -39,19 +39,19 @@ Legend: **G**=gates a user feature · **boot**=blocks startup with placeholder �
 | # | Feature / integration | What it does | Gate (file:line) | Env/field | Plan | Status |
 |---|---|---|---|---|---|---|
 | | **Entitlements / billing** | | | | | |
-| 1 | Plan tier resolver | Free/Premium/Business/Max → gates billing, routine caps, API keys, invite rewards | `RolesTeamsEntitlementSource::entitlement()` `ai_billing/src/outbound/entitlement.rs:178`; `PlanTier::from_roles` `models.rs:156`; compose sites `ai_billing/src/composition.rs:102,127,155,217` | Postgres roles + `team.enterprise` col | (c) decorator | **DONE** |
-| 2 | Paid-model access | Paid vs free LLM in chat/agents | `permissions.contains(ReadProfessionalFeatures)` `chat/src/inbound/http/extractors.rs:71`; `agent_inmem/src/domain/model_access.rs:151` | roles→perms (indep SQL `roles_and_permissions/src/outbound/pgpool.rs:74`) | (c) decorator | **DONE** |
+| 1 | Plan tier resolver | Free/Premium/Business/Max → gates billing, routine caps, API keys, invite rewards | `RolesTeamsEntitlementSource::entitlement()` `ai_billing/src/outbound/entitlement.rs:178`; `PlanTier::from_roles` `models.rs:156`; compose sites `ai_billing/src/composition.rs:102,127,155,217` | Postgres roles + `team.enterprise` col | (c) decorator | PLANNED |
+| 2 | Paid-model access | Paid vs free LLM in chat/agents | `permissions.contains(ReadProfessionalFeatures)` `chat/src/inbound/http/extractors.rs:71`; `agent_inmem/src/domain/model_access.rs:151` | roles→perms (indep SQL `roles_and_permissions/src/outbound/pgpool.rs:74`) | (c) decorator | PLANNED |
 | 3 | AI usage metering | Admission/counting of AI spend | `AiUsageEnforcement` `ai_usage/src/domain/counting.rs:13`; env `ENABLE_AI_USAGE_ENFORCEMENT` | unset ⇒ Disabled (already) | (a) already off | DOC |
 | 4 | AI usage settlement (Stripe charges) | Overage billing, auto-reload | `AiUsageBilling` `ai_billing/src/domain/models.rs:20`; env `ENABLE_AI_USAGE_BILLING` | unset ⇒ Disabled (already) | (a) already off | DOC |
 | 5 | Stripe (`stripe_inbox`) | Subscription webhooks → roles | caller in `authentication_service`; `STRIPE_*` placeholders | never fires in self-host | (c) via #1/#2 | DOC |
-| 6 | Per-user doc/chat quota | 10 docs / 10 msgs hard cap | `MAXIMUM_USER_QUOTA` const `user_quota/src/lib.rs:57` | static const, no plan input | (c) raise under switch | **DONE** |
+| 6 | Per-user doc/chat quota | 10 docs / 10 msgs hard cap | `MAXIMUM_USER_QUOTA` const `user_quota/src/lib.rs:57` | static const, no plan input | (c) raise under switch | PLANNED |
 | | **Feature flags / analytics** | | | | | |
-| 7 | Feature flags (#1 silent gate) | Gate rollout of ~28 backend features | PostHog remote built in Local w/ placeholder key ⇒ `.load()` fails ⇒ `enable-*` fail-CLOSED | `POSTHOG_API_KEY` placeholder; compose sites listed §2 | (c) static impl | **DONE** |
-| 8 | Frontend flags | ~50 web features default-off in prod bundle | `apps/web/src/lib/core/constant/featureFlags.ts`; no PostHog key ⇒ default-only | `VITE_POSTHOG_API_KEY` absent | (c) `SELF_HOST` const | **DONE** |
+| 7 | Feature flags (#1 silent gate) | Gate rollout of ~28 backend features | PostHog remote built in Local w/ placeholder key ⇒ `.load()` fails ⇒ `enable-*` fail-CLOSED | `POSTHOG_API_KEY` placeholder; compose sites listed §2 | (c) static impl | PLANNED |
+| 8 | Frontend flags | ~50 web features default-off in prod bundle | `apps/web/src/lib/core/constant/featureFlags.ts`; no PostHog key ⇒ default-only | `VITE_POSTHOG_API_KEY` absent | (c) `SELF_HOST` const | PLANNED |
 | 9 | Product analytics (`analytics_client`) | GA/Meta/PostHog events | all `Option`, `BackgroundSender` | no-op unconfigured | (a) inert | DOC |
 | | **AI / LLM** | | | | | |
-| 10 | Agent model router | All AI chat/agents | needs 5 keys at boot `agent/src/model/router.rs:54`; native Anthropic/OpenAI ignore `*_BASE_URL` (router bypasses rig `from_env`) | dummy keys | (b) LiteLLM + code | **DONE** |
-| 11 | Embeddings (`embedding`) | pgvector task-dedup search | OpenAI `text-embedding-3-small`, **1536 dims hard** `embedding/src/embedding_provider/openai.rs:17`; no base-url env | `OPENAI_API_KEY` | (b) LiteLLM@1536 + code / (d) | **DONE (opt-in)** |
+| 10 | Agent model router | All AI chat/agents | needs 5 keys at boot `agent/src/model/router.rs:54`; native Anthropic/OpenAI ignore `*_BASE_URL` (router bypasses rig `from_env`) | dummy keys | (b) LiteLLM + code | PLANNED |
+| 11 | Embeddings (`embedding`) | pgvector task-dedup search | OpenAI `text-embedding-3-small`, **1536 dims hard** `embedding/src/embedding_provider/openai.rs:17`; no base-url env | `OPENAI_API_KEY` | (b) LiteLLM@1536 + code / (d) | PLANNED (opt-in) |
 | 12 | Cohere rerank (task_dedup) | Rerank dedup candidates | `rerank-v3.5` `task_dedup/src/outbound/cohere.rs:12` | `COHERE_API_KEY` | (b)/(d) | DOC |
 | 13 | Web search (`web_search`) | Agent web search | Tavily only `web_search/src/outbound/tavily.rs:28`; no base-url env; key not in local_env | `TAVILY_API_KEY` | (a) off / (d) | DOC |
 | 14 | Image generation | AI image gen | Gemini "Nano Banana" `image_generation/src/outbound/gemini.rs:20`; `UnconfiguredImageGenerator` if no key | `GOOGLE_GENERATIVE_AI_API_KEY` | (a) off / (d) | DOC |
@@ -68,7 +68,7 @@ Legend: **G**=gates a user feature · **boot**=blocks startup with placeholder �
 | 23 | Calls (`call`, LiveKit) | Audio/video calls | `LIVEKIT_SERVER_URL/KEY/SECRET` required `document_storage_service/src/config.rs:45`; URL overridable | placeholder localhost:7880 | (b) LiveKit server | **compose** |
 | 24 | Call recording/egress | Record calls → MP4 | `services/document_storage_service/src/server.rs:875` — off unless 4 `CallRecordingS3*` set | S3 egress | (b)/deploy S3 | DOC→deploy |
 | 25 | Call transcription (`services/transcription`) | Live call transcripts | Python LiveKit-Agents worker; `inference.STT("deepgram/nova-3")` = LiveKit Cloud `transcriber.py:162`; off unless `LIVEKIT_TRANSCRIPTION_AGENT_NAME` set | LiveKit Cloud | (b) faster-whisper + code | **TODO (opt-in)** |
-| 26 | Dictation (`dictation`) | Voice→text input | OpenAI whisper-1 hardwired `server.rs:1502` (base-url only in tests) | `OPENAI_API_KEY` | (b) faster-whisper + code | **DONE** |
+| 26 | Dictation (`dictation`) | Voice→text input | OpenAI whisper-1 hardwired `server.rs:1502` (base-url only in tests) | `OPENAI_API_KEY` | (b) faster-whisper + code | PLANNED |
 | 27 | Agent voice STT/TTS | Agent teammates speak in calls | hardcoded `LIVEKIT_INFERENCE_URL` const `speech_gateway.rs:55`, not env | — | (c) off / (d) | DOC |
 | 28 | In-app/websocket notifications | Realtime incl. call ringing | `connection_gateway`+Redis+Kafka | works locally | (a) works | DOC |
 | 29 | Device push (APNS/FCM via SNS) | Native phone push | `notification_service/src/config.rs:18`; fake ARNs | `SNS_APNS/FCM_PLATFORM_ARN` | (d) Apple+Google creds / (b) ntfy | DOC |
@@ -92,17 +92,17 @@ Legend: **G**=gates a user feature · **boot**=blocks startup with placeholder �
 
 ## 2. Build detail (per feature) — filled as built
 
-### Feature flags (#7/#8) — the #1 silent gate — DONE in commit(s) below
+### Feature flags (#7/#8) — the #1 silent gate — PLANNED
 - **Problem:** Every composition root builds the *remote* `PostHogFeatureFlags` in all environments incl. Local, with the placeholder key `local-posthog-project-key`. That key has no project ⇒ `.load()` returns `Err` on every call. `enable-*` callers fail **closed** (feature silently off); `disable-*` kill switches fail **open** (fine). So ~28 backend features + ~50 frontend features are silently disabled, and each box leaks the real Macro user ID to `us.i.posthog.com`.
 - **Fix:** new `crates/feature_flags/src/outbound/static_flags.rs` — `StaticFeatureFlags { default, overrides }` implementing both `FeatureFlags` and `ServiceFeatureFlags`; `.load()` never fails. Select it at each composition root when `SELFHOST_ALL_FEATURES=true`. Default `true`; allowlist kept **off**: `enable-composer-auto-mode` (employees-only experiment), `contacts-list-reads`, `contacts-list-writes` (storage-migration ramp — flips data source), `enable-code-execution-egress-proxy` (needs forwarder host), `sync-via-gateway` (frontend; needs DSS sync socket). `disable-*` keys forced `false`.
 - **Composition points changed:** `services/agent_harness_service/src/lib.rs:734,2173`, `scheduling.rs:755`, `cognition/server.rs:941`; `services/contacts_service/src/main.rs:102`; `services/document_storage_service/src/server.rs:459`; `services/authentication_service/src/server.rs:262`; `services/email_service/src/outlook_flags.rs:50`; `crates/connectors/src/composition.rs:204`; `crates/ai_tools/src/build_context.rs:99`; `services/email_focus_worker/src/main.rs:90`.
 - **Frontend:** `SELF_HOST` build constant → `defineFlag` default in `apps/web/src/lib/core/constant/featureFlags.ts`, same allowlist.
 - **Caveat:** `enable-passwords-v1` also needs the password provider configured (OpenBao) — flag-on alone doesn't finish Passwords; deploy agent's OpenBao bring-up completes it.
 
-### Entitlements (#1/#2/#6) — DONE in commit(s) below
+### Entitlements (#1/#2/#6) — PLANNED
 - Two decorators behind `SELFHOST_ALL_FEATURES`: roles/permissions service returns the paid role+permission set; `EntitlementSource` returns Max+unlimited. `MAXIMUM_USER_QUOTA` branched to unlimited under the switch. AI metering/settlement already Disabled (no change).
 
-### AI/LLM (#10/#11/#26) — DONE in commit(s) below
+### AI/LLM (#10/#11/#26) — PLANNED
 - Router: register LiteLLM via base-url wiring behind config so native Anthropic/OpenAI clients hit `https://litellm.rvnops.io`. Dictation: `WHISPER_BASE_URL` env added. Embeddings: optional `EMBEDDING_BASE_URL` (LiteLLM must return exactly 1536 dims).
 
 ---

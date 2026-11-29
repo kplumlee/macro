@@ -20,6 +20,8 @@ mod raw_message;
 mod send;
 mod subscription;
 mod sync;
+#[cfg(feature = "outbound-jmap")]
+mod jmap_sync;
 
 #[cfg(test)]
 mod test;

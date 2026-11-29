@@ -18,6 +18,7 @@ mod messages;
 mod send;
 mod subscription;
 mod sync;
+pub mod gateway;
 
 #[cfg(test)]
 mod live_test;

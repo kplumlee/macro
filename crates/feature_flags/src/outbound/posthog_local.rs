@@ -257,6 +257,9 @@ impl Inner {
 
 impl FeatureFlags for PostHogLocalFeatureFlags {
     async fn load(&self, user_id: &MacroUserIdStr<'_>) -> Result<FlagSnapshot, Report> {
+        if let Some(snapshot) = crate::domain::selfhost_override() {
+            return Ok(snapshot);
+        }
         self.inner.load(user_id).await
     }
 }

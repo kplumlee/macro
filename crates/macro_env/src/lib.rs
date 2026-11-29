@@ -89,3 +89,28 @@ impl FromStr for Environment {
         }
     }
 }
+
+mod selfhost {
+    macro_env_var::env_var!(
+        #[derive(Clone)]
+        pub struct SelfhostAllFeatures;
+    );
+}
+
+/// Whether the self-host "all features" switch (`SELFHOST_ALL_FEATURES`) is on.
+///
+/// Self-host deployments set this to treat every team as fully entitled and to
+/// turn on feature-flag-gated features that would otherwise fail closed without
+/// a real PostHog project. Absent or any value other than a truthy one
+/// (`true`/`1`/`yes`/`on`, case-insensitive) is off, so upstream behavior is
+/// unchanged by default.
+pub fn selfhost_all_features() -> bool {
+    selfhost::SelfhostAllFeatures::new()
+        .map(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "true" | "1" | "yes" | "on"
+            )
+        })
+        .unwrap_or(false)
+}

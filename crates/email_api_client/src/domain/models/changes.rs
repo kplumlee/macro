@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub enum SyncCursor {
     /// A Gmail history identifier.
     Gmail(String),
+    /// A JMAP account `state` string (the `Email` type state).
+    Jmap(String),
 }
 
 impl SyncCursor {
@@ -15,10 +17,16 @@ impl SyncCursor {
         Self::Gmail(history_id.into())
     }
 
+    /// Creates a JMAP synchronization cursor from an account state string.
+    pub fn jmap(state: impl Into<String>) -> Self {
+        Self::Jmap(state.into())
+    }
+
     /// Returns the provider cursor's opaque value.
     pub fn as_str(&self) -> &str {
         match self {
             Self::Gmail(history_id) => history_id,
+            Self::Jmap(state) => state,
         }
     }
 }

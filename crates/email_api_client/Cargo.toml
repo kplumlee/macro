@@ -19,6 +19,7 @@ outbound-gmail = [
 ]
 outbound-jmap = [
   "ports",
+  "dep:base64",
   "dep:jmap_client",
   "dep:serde_json",
 ]

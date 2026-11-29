@@ -16,5 +16,8 @@ pub mod outbound;
 #[cfg(feature = "outbound-gmail")]
 pub use outbound::gmail::GmailApiClientRepository;
 
+#[cfg(feature = "outbound-jmap")]
+pub use outbound::jmap::JmapApiClientRepository;
+
 #[cfg(feature = "outbound-outlook")]
 pub use outbound::outlook::OutlookApiClientRepository;

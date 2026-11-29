@@ -139,6 +139,175 @@ pub fn synthetic_label_ids(email: &Email, roles: &BTreeMap<String, FolderRole>) 
     labels
 }
 
+use chrono::Utc;
+use jmap_client::{BodyPart, BodyValue, EmailAddress};
+use models_email::email::service::address::ContactInfo;
+use models_email::email::service::attachment::Attachment;
+use models_email::email::service::label::Label;
+use models_email::email::service::message::Message;
+use uuid::Uuid;
+
+use crate::domain::models::CalendarPart;
+
+/// Build a provider-neutral [`ContactInfo`] from a JMAP address.
+fn to_contact(address: &EmailAddress) -> ContactInfo {
+    ContactInfo {
+        email: address.email.clone(),
+        name: address.name.clone(),
+        photo_url: None,
+    }
+}
+
+/// Whether a JMAP body part is a calendar invitation (`text/calendar` or `.ics`).
+fn is_calendar_part(part: &BodyPart) -> bool {
+    let mime = part
+        .content_type
+        .as_deref()
+        .map(|t| {
+            t.split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase()
+        })
+        .unwrap_or_default();
+    mime == "text/calendar"
+        || mime == "application/ics"
+        || part
+            .name
+            .as_deref()
+            .is_some_and(|n| n.to_ascii_lowercase().ends_with(".ics"))
+}
+
+/// Concatenate the decoded text of the given body parts, in order.
+fn concat_body(parts: &[BodyPart], values: &BTreeMap<String, BodyValue>) -> Option<String> {
+    let text: String = parts
+        .iter()
+        .filter_map(|p| p.part_id.as_ref())
+        .filter_map(|pid| values.get(pid))
+        .map(|v| v.value.as_str())
+        .collect();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Map a JMAP attachment part onto a provider-neutral [`Attachment`]. The JMAP
+/// `blobId` is the stable id used for download (`get_attachment`).
+fn to_attachment(part: &BodyPart) -> Attachment {
+    Attachment {
+        reference_url: None,
+        db_id: Uuid::now_v7(),
+        provider_id: part.blob_id.clone(),
+        data_url: None,
+        filename: part.name.clone(),
+        mime_type: part.content_type.clone(),
+        size_bytes: part.size.map(|s| s as i64),
+        content_id: part.cid.clone(),
+        sfs_id: None,
+    }
+}
+
+/// The calendar invitation parts in a JMAP message, for calendar re-extraction.
+pub fn calendar_parts(email: &Email) -> Vec<CalendarPart> {
+    email
+        .attachments
+        .iter()
+        .filter(|p| is_calendar_part(p))
+        .map(|p| CalendarPart {
+            part_id: p.part_id.clone(),
+            filename: p.name.clone(),
+            mime_type: p
+                .content_type
+                .clone()
+                .unwrap_or_else(|| "text/calendar".to_string()),
+            inline_data: None,
+            provider_attachment_id: p.blob_id.clone(),
+        })
+        .collect()
+}
+
+/// Build a provider-neutral [`Message`] from a JMAP `Email` and the account
+/// role map. The database ids are placeholders the service layer reconciles;
+/// `is_sent`/`is_draft` come from the role map, and the HTML body is sanitized
+/// exactly as the Gmail adapter sanitizes it.
+pub fn to_message(email: &Email, link_id: Uuid, roles: &BTreeMap<String, FolderRole>) -> Message {
+    let from = email.from.as_ref().and_then(|a| a.first()).map(to_contact);
+    let to = email
+        .to
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(to_contact)
+        .collect();
+    let cc = email
+        .cc
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(to_contact)
+        .collect();
+    let labels = synthetic_label_ids(email, roles)
+        .into_iter()
+        .map(|id| Label {
+            id: None,
+            link_id,
+            provider_label_id: id,
+            name: None,
+            created_at: Default::default(),
+            message_list_visibility: None,
+            label_list_visibility: None,
+            type_: None,
+        })
+        .collect();
+    let attachments = email
+        .attachments
+        .iter()
+        .filter(|p| !is_calendar_part(p))
+        .map(to_attachment)
+        .collect();
+    let state = mailbox_state(email, roles);
+
+    Message {
+        db_id: Uuid::now_v7(),
+        provider_id: Some(email.id.clone()),
+        thread_db_id: Uuid::now_v7(),
+        provider_thread_id: email.thread_id.clone(),
+        replying_to_id: None,
+        global_id: email
+            .message_id
+            .as_ref()
+            .and_then(|ids| ids.first())
+            .cloned(),
+        link_id,
+        subject: email.subject.clone(),
+        snippet: email.preview.clone(),
+        provider_history_id: None,
+        internal_date_ts: email.received_at,
+        sent_at: email.sent_at.or(email.received_at),
+        size_estimate: None,
+        is_read: state.is_read,
+        is_starred: state.is_flagged,
+        is_sent: in_role(email, roles, FolderRole::Sent),
+        is_draft: state.is_draft,
+        scheduled_send_time: None,
+        has_attachments: email.has_attachment,
+        from,
+        to,
+        cc,
+        bcc: Vec::new(),
+        labels,
+        body_text: concat_body(&email.text_body, &email.body_values),
+        body_html_sanitized: concat_body(&email.html_body, &email.body_values)
+            .map(|html| email_utils::sanitize_email_html(&html)),
+        body_macro: None,
+        attachments,
+        attachments_draft: Vec::new(),
+        attachments_forwarded: Vec::new(),
+        headers_json: None,
+        created_at: Utc::now(),
+        updated_at: Utc::now(),
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::*;

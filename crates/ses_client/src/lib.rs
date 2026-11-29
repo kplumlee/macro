@@ -9,6 +9,8 @@ use mockall::automock;
 macro_env_var::maybe_env_vars! {
     struct SmtpHost;
     struct SmtpPort;
+    struct SmtpUsername;
+    struct SmtpPassword;
 }
 
 #[cfg(test)]
@@ -16,12 +18,42 @@ pub use MockSesClient as Ses;
 #[cfg(not(test))]
 pub use SesClient as Ses;
 
-/// How outbound mail is delivered. SES in dev/prod; SMTP to a local Mailpit in
-/// local mode (selected by the `SMTP_HOST` env var).
-#[derive(Clone, Debug)]
+/// How outbound mail is delivered. SES in dev/prod; plaintext SMTP to a local
+/// Mailpit in local mode (`SMTP_HOST` set, no credentials); authenticated
+/// STARTTLS SMTP to a submission server such as Stalwart when `SMTP_HOST` plus
+/// `SMTP_USERNAME`/`SMTP_PASSWORD` are set.
+#[derive(Clone)]
 enum Transport {
     Ses(ses::Client),
-    Smtp { host: String, port: u16 },
+    Smtp {
+        host: String,
+        port: u16,
+    },
+    SmtpAuth {
+        host: String,
+        port: u16,
+        username: String,
+        password: String,
+    },
+}
+
+impl std::fmt::Debug for Transport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never render SMTP credentials.
+        match self {
+            Transport::Ses(_) => f.write_str("Ses"),
+            Transport::Smtp { host, port } => f
+                .debug_struct("Smtp")
+                .field("host", host)
+                .field("port", port)
+                .finish(),
+            Transport::SmtpAuth { host, port, .. } => f
+                .debug_struct("SmtpAuth")
+                .field("host", host)
+                .field("port", port)
+                .finish_non_exhaustive(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -37,12 +69,29 @@ impl SesClient {
     /// `SMTP_HOST` is set, otherwise SES. The SES client is still passed in (and
     /// kept for the SES path) so callers don't branch.
     pub fn from_env(inner: ses::Client, environment: &str) -> Self {
-        let transport = match SmtpHost::new().and_then(|host| host.value().map(str::to_string)) {
+        let smtp_host = SmtpHost::new().and_then(|host| host.value().map(str::to_string));
+        let transport = match smtp_host {
             Some(host) if !host.is_empty() => {
                 let port = SmtpPort::new()
                     .and_then(|p| p.value().and_then(|p| p.parse().ok()))
                     .unwrap_or(1025);
-                Transport::Smtp { host, port }
+                let username = SmtpUsername::new().and_then(|u| u.value().map(str::to_string));
+                let password = SmtpPassword::new().and_then(|p| p.value().map(str::to_string));
+                // Both credentials present -> authenticated STARTTLS submission
+                // (e.g. Stalwart on :587/:5587). Otherwise plaintext Mailpit.
+                match (username, password) {
+                    (Some(username), Some(password))
+                        if !username.is_empty() && !password.is_empty() =>
+                    {
+                        Transport::SmtpAuth {
+                            host,
+                            port,
+                            username,
+                            password,
+                        }
+                    }
+                    _ => Transport::Smtp { host, port },
+                }
             }
             _ => Transport::Ses(inner),
         };
@@ -104,6 +153,17 @@ impl SesClient {
             Transport::Smtp { host, port } => {
                 send_email_smtp::send_email_smtp(
                     host, *port, from_email, to_email, subject, content,
+                )
+                .await
+            }
+            Transport::SmtpAuth {
+                host,
+                port,
+                username,
+                password,
+            } => {
+                send_email_smtp::send_email_smtp_auth(
+                    host, *port, username, password, from_email, to_email, subject, content,
                 )
                 .await
             }

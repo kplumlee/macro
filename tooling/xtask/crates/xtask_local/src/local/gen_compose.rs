@@ -284,6 +284,12 @@ pub fn generate(
     Ok(path)
 }
 
+/// Self-host publishes host ports on loopback only; the Cloudflare tunnel
+/// reaches them via host-network cloudflared on localhost. Empty otherwise.
+fn lb() -> &'static str {
+    if super::localstack::selfhost() { "127.0.0.1:" } else { "" }
+}
+
 fn published_ports(mode: Mode, instance: &Instance, service: &RustService) -> Vec<String> {
     let mut ports = Vec::new();
     if !mode.spec().runs_local_infra {
@@ -294,14 +300,15 @@ fn published_ports(mode: Mode, instance: &Instance, service: &RustService) -> Ve
     if (!instance.is_default() || service.compose_name == EGRESS_SERVICE)
         && let Some(port) = service.host_port
     {
-        ports.push(format!("{}:8080", instance.port(port)));
+        ports.push(format!("{}{}:8080", lb(), instance.port(port)));
     }
     if service.compose_name == EGRESS_SERVICE {
         ports.push(format!(
-            "{}:{EGRESS_CONTAINER_PORT}",
+            "{}{}:{EGRESS_CONTAINER_PORT}",
+            lb(),
             instance.port(Port::AgentHarnessEgress)
         ));
-        ports.push(format!("{}:2222", instance.port(Port::PreviewSsh)));
+        ports.push(format!("{}{}:2222", lb(), instance.port(Port::PreviewSsh)));
     }
     ports
 }
@@ -465,11 +472,11 @@ fn add_proxy_service(
             super::frontend::static_dir(instance).display()
         )));
     }
-    let mut ports = vec![format!("{proxy_port}:{proxy_port}")];
+    let mut ports = vec![format!("{}{proxy_port}:{proxy_port}", lb())];
     // Docker computers reach the gateway by the proxy's services-network name.
     let computer_gateway_port = instance.port(Port::ComputerGateway);
     if previews {
-        ports.push(format!("{}:8443", instance.port(Port::PreviewHttps)));
+        ports.push(format!("{}{}:8443", lb(), instance.port(Port::PreviewHttps)));
         volumes.push(dct::Volumes::Simple(format!(
             "{}:/data",
             instance.artifact_dir().join("preview-caddy-data").display()
@@ -563,7 +570,7 @@ fn add_local_infra(
     };
     if !instance.is_default() {
         fusionauth.ports =
-            dct::Ports::Short(vec![format!("{}:9011", instance.port(Port::FusionAuth))]);
+            dct::Ports::Short(vec![format!("{}{}:9011", lb(), instance.port(Port::FusionAuth))]);
     }
     services.insert("fusionauth".to_string(), Some(fusionauth));
 
@@ -583,8 +590,8 @@ fn add_local_infra(
             image: Some(MAILPIT_IMAGE.to_string()),
             environment: kv(&mailpit_env),
             ports: dct::Ports::Short(vec![
-                format!("{}:1025", instance.port(Port::MailpitSmtp)),
-                format!("{}:8025", instance.port(Port::MailpitUi)),
+                format!("{}{}:1025", lb(), instance.port(Port::MailpitSmtp)),
+                format!("{}{}:8025", lb(), instance.port(Port::MailpitUi)),
             ]),
             networks: net_aliases(&[("services", &["mailpit"]), ("auth", &["mailpit"])]),
             ..Default::default()
@@ -596,22 +603,23 @@ fn add_local_infra(
         services.insert(
             "postgres".to_string(),
             Some(ports_only(vec![format!(
-                "{}:5432",
+                "{}{}:5432",
+                lb(),
                 instance.port(Port::Postgres)
             )])),
         );
         services.insert(
             "redis".to_string(),
             Some(ports_only(vec![
-                format!("{}:6379", instance.port(Port::Redis)),
-                format!("{}:8001", instance.port(Port::RedisUi)),
+                format!("{}{}:6379", lb(), instance.port(Port::Redis)),
+                format!("{}{}:8001", lb(), instance.port(Port::RedisUi)),
             ])),
         );
         services.insert(
             "search".to_string(),
             Some(ports_only(vec![
-                format!("{}:9200", instance.port(Port::OpenSearch)),
-                format!("{}:9600", instance.port(Port::OpenSearchPa)),
+                format!("{}{}:9200", lb(), instance.port(Port::OpenSearch)),
+                format!("{}{}:9600", lb(), instance.port(Port::OpenSearchPa)),
             ])),
         );
         // Kafka also needs its host-facing ADVERTISED listener to carry the
@@ -622,7 +630,7 @@ fn add_local_infra(
         services.insert(
             "kafka".to_string(),
             Some(dct::Service {
-                ports: dct::Ports::Short(vec![format!("{kafka_port}:9092")]),
+                ports: dct::Ports::Short(vec![format!("{}{kafka_port}:9092", lb())]),
                 environment: kv(&[(
                     "KAFKA_ADVERTISED_LISTENERS",
                     &format!("PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:{kafka_port}"),

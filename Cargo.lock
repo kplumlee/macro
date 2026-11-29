@@ -7823,6 +7823,7 @@ dependencies = [
  "html-escape",
  "http 1.4.0",
  "httpdate",
+ "jmap_client",
  "macro_db_migrator",
  "macro_event_broker",
  "macro_service_urls",
@@ -12084,6 +12085,24 @@ dependencies = [
  "tokio",
  "tracing",
  "utoipa",
+ "wiremock",
+ "workspace-hack",
+]
+
+[[package]]
+name = "jmap_client"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "regex",
+ "reqwest 0.13.4",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "url",
  "wiremock",
  "workspace-hack",
 ]

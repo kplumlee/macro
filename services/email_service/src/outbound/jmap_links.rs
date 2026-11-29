@@ -227,6 +227,18 @@ impl JmapLinkService {
         }
     }
 
+    /// Whether the link exists, is owned by the actor, and is a JMAP link.
+    /// Used by unlink to decide whether to remove the stored secret without
+    /// touching a delegated-access caller's edge on someone else's inbox.
+    #[tracing::instrument(skip(self), fields(%link_id))]
+    pub async fn is_owned_jmap_link(
+        &self,
+        actor: &MacroUserIdStr<'_>,
+        link_id: Uuid,
+    ) -> bool {
+        matches!(self.require_owned_jmap_link(actor, link_id).await, Ok(()))
+    }
+
     /// Confirm the link exists, is owned by the actor, and is a JMAP link.
     async fn require_owned_jmap_link(
         &self,

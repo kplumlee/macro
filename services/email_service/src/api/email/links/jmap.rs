@@ -70,8 +70,9 @@ pub struct ConnectJmapResponse {
     pub link_id: Uuid,
     /// The linked mailbox address.
     pub email: String,
-    /// True when an initial backfill was enqueued for the link.
-    pub backfill_enqueued: bool,
+    /// Whether provider sync has started. False until the JMAP sync worker
+    /// exists; the link is live and a resync will begin sync then.
+    pub sync_started: bool,
 }
 
 fn request_from_body(body: ConnectJmapRequest) -> Result<JmapLinkRequest, JmapLinkError> {
@@ -132,22 +133,17 @@ pub async fn connect_jmap_handler(
     let request = request_from_body(body)?;
     let linked = ctx.jmap_links.link(&actor, &fusion_id, &request).await?;
 
-    // Trigger the initial backfill; a link is still created if the trigger
-    // fails, so a later resync can recover it.
-    let backfill_enqueued = match ctx.backfill_jobs.create(vec![linked.link_id], None).await {
-        Ok(_) => true,
-        Err(error) => {
-            tracing::warn!(error=?error, link_id=%linked.link_id, "failed to enqueue initial JMAP backfill");
-            false
-        }
-    };
-
+    // Initial sync is NOT enqueued here: JMAP uses the account-wide
+    // list_changes_page model, and the only backfill consumer today is the
+    // Gmail-typed worker, which would fail a JMAP job (require_gmail). Sync
+    // starts once the dedicated JMAP sync worker lands (design doc section 10);
+    // the link is live and a resync will pick it up then.
     Ok((
         StatusCode::CREATED,
         Json(ConnectJmapResponse {
             link_id: linked.link_id,
             email: linked.email,
-            backfill_enqueued,
+            sync_started: false,
         }),
     )
         .into_response())

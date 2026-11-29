@@ -44,11 +44,20 @@ pub async fn delete_link_handler(
             .fusion_user_id
             .to_string(),
     };
+    // Determine ownership before teardown: only the owner of a JMAP link may
+    // drop its stored secret. A delegated-access caller unlinks their own edge
+    // (inbox_lifecycle.remove), leaving the owner's inbox and secret intact.
+    let owned_jmap = ctx
+        .jmap_links
+        .is_owned_jmap_link(&actor.macro_id, link_id)
+        .await;
+
     ctx.inbox_lifecycle.remove(&actor, link_id).await?;
 
-    // Remove any stored JMAP credential for the link. Idempotent and a
-    // no-op for Gmail/Outlook links, which have no stored secret.
-    if let Err(error) = ctx.jmap_links.remove_secret(link_id).await {
+    // Remove the stored JMAP credential only for an owned JMAP link. Idempotent.
+    if owned_jmap
+        && let Err(error) = ctx.jmap_links.remove_secret(link_id).await
+    {
         tracing::warn!(error=?error, %link_id, "failed to remove the JMAP link secret on unlink");
     }
 

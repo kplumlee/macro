@@ -415,9 +415,10 @@ Delivered and verified:
   (`outbound/jmap_links.rs`) validates caller credentials by opening a real JMAP
   session, upserts the `email_links` row, writes the secret under the row id,
   and supports reauth (overwrite) and secret removal. Routes:
-  `POST /email/links/jmap` (201 + link id, triggers an initial backfill),
-  `POST /email/links/jmap/{link_id}/reauth` (204); `DELETE /email/links/{id}`
-  now also drops the stored JMAP secret. Admin/delegated mode builds a
+  `POST /email/links/jmap` (201 + link id; `sync_started: false` - no sync is
+  enqueued yet, see below), `POST /email/links/jmap/{link_id}/reauth` (204);
+  `DELETE /email/links/{id}` drops the JMAP secret only for an owned link (a
+  delegated-access unlink leaves the owner secret intact). Admin/delegated mode builds a
   `target%service-principal` login for the session and stored connection while
   the stored `email_address` stays the target mailbox (privacy model unchanged;
   `docs/CRM_EMAIL_PRIVACY.md`). Pure unit tests cover principal construction,

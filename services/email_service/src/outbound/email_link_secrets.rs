@@ -201,7 +201,21 @@ pub fn from_config(address: Option<&str>, token: Option<&str>) -> Arc<dyn EmailL
                 }
             }
         }
-        _ => Arc::new(UnavailableEmailLinkSecrets),
+        (None, None) => {
+            // No OpenBao config at all: JMAP links are intentionally inert.
+            Arc::new(UnavailableEmailLinkSecrets)
+        }
+        // Exactly one of address/token present (or one blank) is a misconfig:
+        // make it loud, but keep the other providers running rather than
+        // failing startup over a JMAP-only setting.
+        _ => {
+            tracing::error!(
+                has_address = address.map(|a| !a.trim().is_empty()).unwrap_or(false),
+                has_token = token.map(|t| !t.trim().is_empty()).unwrap_or(false),
+                "partial OpenBao config for email-link secrets (need both OPENBAO_ADDRESS and EMAIL_LINKS_OPENBAO_TOKEN); JMAP links disabled"
+            );
+            Arc::new(UnavailableEmailLinkSecrets)
+        }
     }
 }
 

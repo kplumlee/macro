@@ -50,12 +50,12 @@ Legend: **G**=gates a user feature · **boot**=blocks startup with placeholder �
 | 8 | Frontend flags | ~50 web features default-off in prod bundle | `apps/web/src/lib/core/constant/featureFlags.ts`; no PostHog key ⇒ default-only | `VITE_POSTHOG_API_KEY` absent | (c) `SELF_HOST` const | PLANNED |
 | 9 | Product analytics (`analytics_client`) | GA/Meta/PostHog events | all `Option`, `BackgroundSender` | no-op unconfigured | (a) inert | DOC |
 | | **AI / LLM** | | | | | |
-| 10 | Agent model router | All AI chat/agents | needs 5 keys at boot `agent/src/model/router.rs:54`; native Anthropic/OpenAI ignore `*_BASE_URL` (router bypasses rig `from_env`) | dummy keys | (b) LiteLLM + code | PLANNED |
+| 10 | Agent model router | All AI chat/agents | needs 5 keys at boot `agent/src/model/router.rs:54`; native Anthropic/OpenAI ignore `*_BASE_URL` (router bypasses rig `from_env`) | dummy keys | (b) LiteLLM + code | DONE |
 | 11 | Embeddings (`embedding`) | pgvector task-dedup search | OpenAI `text-embedding-3-small`, **1536 dims hard** `embedding/src/embedding_provider/openai.rs:17`; no base-url env | `OPENAI_API_KEY` | (b) LiteLLM@1536 + code / (d) | PLANNED (opt-in) |
 | 12 | Cohere rerank (task_dedup) | Rerank dedup candidates | `rerank-v3.5` `task_dedup/src/outbound/cohere.rs:12` | `COHERE_API_KEY` | (b)/(d) | DOC |
 | 13 | Web search (`web_search`) | Agent web search | Tavily only `web_search/src/outbound/tavily.rs:28`; no base-url env; key not in local_env | `TAVILY_API_KEY` | (a) off / (d) | DOC |
 | 14 | Image generation | AI image gen | Gemini "Nano Banana" `image_generation/src/outbound/gemini.rs:20`; `UnconfiguredImageGenerator` if no key | `GOOGLE_GENERATIVE_AI_API_KEY` | (a) off / (d) | DOC |
-| 15 | jev / TypeSafe classifier | yes/no judge in memory, scheduled_action, universal_input | `provider()` **PANICS at use-time** if no key `jev/src/outbound/system_one.rs:27`; not in local_env | `TYPESAFE_API_KEY` or `CLOUDFLARE_ACCOUNT_ID`+`CLOUDFLARE_API_TOKEN` | (a) guard + (d) Kevin has TypeSafe | **TODO** |
+| 15 | jev / TypeSafe classifier | yes/no judge in memory, scheduled_action, universal_input | runtime builds jev only via `.map(SystemOneJev::typesafe)` on an optional key -> OFF without a key (no panic; the panic is only in the ignored `jev_judge::eval` test harness) | `TYPESAFE_API_KEY` or `CLOUDFLARE_ACCOUNT_ID`+`CLOUDFLARE_API_TOKEN` | (a) guard + (d) Kevin has TypeSafe | (a) guarded; set key |
 | 16 | model_emulator | Dev fake Gemini (canned replies) | xtask `OVERRIDE_GOOGLE_GENERATIVE_AI_API_URL`; real Google key disables | — | (a) ref only | DOC |
 | 17 | Cursor/Codex cloud agents | External coding agents (sep. services) | opt-in `main()` bins; Cursor key AWS-KMS-encrypted `cursor_api_key/src/cipher.rs` | `CURSOR_API_KEY`/`CODEX_*` | (c) don't start / (d) | DOC |
 | | **Observability / secrets** | | | | | |
@@ -65,10 +65,10 @@ Legend: **G**=gates a user feature · **boot**=blocks startup with placeholder �
 | 21 | AWS Secrets Manager (`secretsmanager_client`) | Runtime secret fetch | `remote_env_var::SecretManager` Local short-circuits to env value `remote_env_var/src/lib.rs:24`; no AWS call | `*_SECRET_NAME` vars hold the **value** in Local | (b) env | DOC→deploy |
 | 22 | Macro-computers telemetry | Computer sandbox telemetry | `MACROD_TELEMETRY_SIGNING_KEY` empty ⇒ no route, no boot fail | empty | (a)/(c) computers-only | DOC |
 | | **Calls / transcription / push** | | | | | |
-| 23 | Calls (`call`, LiveKit) | Audio/video calls | `LIVEKIT_SERVER_URL/KEY/SECRET` required `document_storage_service/src/config.rs:45`; URL overridable | placeholder localhost:7880 | (b) LiveKit server | **compose** |
+| 23 | Calls (`call`, LiveKit) | Audio/video calls | `LIVEKIT_SERVER_URL/KEY/SECRET` required `document_storage_service/src/config.rs:45`; URL overridable | placeholder localhost:7880 | (b) LiveKit server | compose ready |
 | 24 | Call recording/egress | Record calls → MP4 | `services/document_storage_service/src/server.rs:875` — off unless 4 `CallRecordingS3*` set | S3 egress | (b)/deploy S3 | DOC→deploy |
 | 25 | Call transcription (`services/transcription`) | Live call transcripts | Python LiveKit-Agents worker; `inference.STT("deepgram/nova-3")` = LiveKit Cloud `transcriber.py:162`; off unless `LIVEKIT_TRANSCRIPTION_AGENT_NAME` set | LiveKit Cloud | (b) faster-whisper + code | **TODO (opt-in)** |
-| 26 | Dictation (`dictation`) | Voice→text input | OpenAI whisper-1 hardwired `server.rs:1502` (base-url only in tests) | `OPENAI_API_KEY` | (b) faster-whisper + code | PLANNED |
+| 26 | Dictation (`dictation`) | Voice→text input | OpenAI whisper-1 hardwired `server.rs:1502` (base-url only in tests) | `OPENAI_API_KEY` | (b) faster-whisper + code | DONE |
 | 27 | Agent voice STT/TTS | Agent teammates speak in calls | hardcoded `LIVEKIT_INFERENCE_URL` const `speech_gateway.rs:55`, not env | — | (c) off / (d) | DOC |
 | 28 | In-app/websocket notifications | Realtime incl. call ringing | `connection_gateway`+Redis+Kafka | works locally | (a) works | DOC |
 | 29 | Device push (APNS/FCM via SNS) | Native phone push | `notification_service/src/config.rs:18`; fake ARNs | `SNS_APNS/FCM_PLATFORM_ARN` | (d) Apple+Google creds / (b) ntfy | DOC |

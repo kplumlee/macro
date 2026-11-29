@@ -1,0 +1,21 @@
+# LiveKit server config for the Macro self-host (FEATURES.md #23).
+# The keys map here MUST match LIVEKIT_API_KEY / LIVEKIT_API_SECRET in
+# macro-prod.env. Replace the placeholder below with the real pair from 1P
+# (Work - RVNOPS, "Macro prod - LiveKit") at deploy time; do NOT commit real
+# values. The secret must be at least 32 characters.
+port: 7880
+bind_addresses:
+  - ""           # all interfaces (inside the compose network)
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  # LAN/compose by default. For calls across NAT set use_external_ip: true and,
+  # if needed, node_ip to the host's reachable address.
+  use_external_ip: false
+keys:
+  # REPLACE_WITH_LIVEKIT_API_KEY: REPLACE_WITH_LIVEKIT_API_SECRET
+  CHANGE_ME_KEY: CHANGE_ME_SECRET_AT_LEAST_32_CHARACTERS_LONG
+logging:
+  level: info
+  json: true

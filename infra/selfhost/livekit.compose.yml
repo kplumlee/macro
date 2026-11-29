@@ -1,0 +1,41 @@
+# Self-hosted LiveKit for Macro calls (FEATURES.md #23).
+#
+# Macro's call service (services/document_storage_service) requires
+# LIVEKIT_SERVER_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET and the URL is
+# overridable, so pointing it here is config-only (no code change).
+#
+# Drop this service into the macro-prod compose project (same network as the
+# app). Then set in macro-prod.env:
+#   LIVEKIT_SERVER_URL=http://livekit:7880
+#   LIVEKIT_API_KEY=<key>              # must equal the key in livekit.yaml keys:
+#   LIVEKIT_API_SECRET=<secret>        # must equal its value in livekit.yaml
+#   LIVEKIT_URL=ws://livekit:7880      # the Python transcription worker's name (FEATURES.md #25)
+# Store the key/secret pair in 1P (Work - RVNOPS, "Macro prod - LiveKit").
+#
+# Media (WebRTC) needs UDP reachability. Behind Cloudflare Tunnel (TCP/HTTP
+# only), configure LiveKit TURN/TCP fallback (rtc.tcp_port 7881) and, if media
+# must traverse NAT, set rtc.use_external_ip true with the host's public IP, or
+# run a coturn. For LAN-only calls the published UDP range below is enough.
+
+services:
+  livekit:
+    image: livekit/livekit-server:v1.8.4
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"            # signaling (ws/http) - proxied to the app network
+      - "7881:7881"            # rtc over tcp (fallback)
+      - "50000-50100:50000-50100/udp"   # rtc media (narrow range; widen if needed)
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    healthcheck:
+      # LiveKit serves a readiness endpoint on the signaling port.
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:7880/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s

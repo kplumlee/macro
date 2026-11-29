@@ -95,11 +95,23 @@ impl LocalEnv {
         } else {
             instance.port(Port::Frontend)
         };
-        let public_origin = frontend::https_origin(instance)?;
-        let frontend_origin = if static_frontend {
-            proxy::url(instance)
-        } else {
-            public_origin.clone()
+        // PlumCode: public prod origin override (durable; set in deploy.sh).
+        let public_override = std::env::var("MACRO_PUBLIC_ORIGIN")
+            .ok()
+            .filter(|v| !v.is_empty());
+        let public_origin = match &public_override {
+            Some(v) => v.clone(),
+            None => frontend::https_origin(instance)?,
+        };
+        let frontend_origin = match &public_override {
+            Some(v) => v.clone(),
+            None => {
+                if static_frontend {
+                    proxy::url(instance)
+                } else {
+                    public_origin.clone()
+                }
+            }
         };
         // Presigned file URLs are opened by a browser that may be on another
         // machine (a laptop on the tailnet), so they use this machine's name,
@@ -670,9 +682,19 @@ struct FusionAuthEnv {
 
 impl FusionAuthEnv {
     fn for_instance(instance: &Instance) -> Self {
+        // PlumCode: public FusionAuth URL + public OAuth callback (durable).
+        let public_origin = std::env::var("MACRO_PUBLIC_ORIGIN")
+            .ok()
+            .filter(|v| !v.is_empty());
         FusionAuthEnv {
-            oauth_redirect_uri: identity::oauth_redirect_uri(instance.port(Port::Auth)),
-            public_url: format!("http://localhost:{}", instance.port(Port::FusionAuth)),
+            oauth_redirect_uri: match &public_origin {
+                Some(o) => format!("{o}/auth/oauth/redirect"),
+                None => identity::oauth_redirect_uri(instance.port(Port::Auth)),
+            },
+            public_url: std::env::var("MACRO_FUSIONAUTH_PUBLIC_URL")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| format!("http://localhost:{}", instance.port(Port::FusionAuth))),
             base_url: format!("http://localhost:{}", instance.port(Port::Auth)),
         }
     }

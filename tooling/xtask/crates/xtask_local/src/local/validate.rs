@@ -399,10 +399,18 @@ fn local_env_flavor(
                     flavor_label(static_frontend),
                 ));
             }
-            let expected_frontend_origin = if static_frontend {
-                proxy::url(instance)
-            } else {
-                super::frontend::https_origin(instance)?
+            let expected_frontend_origin = match std::env::var("MACRO_PUBLIC_ORIGIN")
+                .ok()
+                .filter(|v| !v.is_empty())
+            {
+                Some(v) => v,
+                None => {
+                    if static_frontend {
+                        proxy::url(instance)
+                    } else {
+                        super::frontend::https_origin(instance)?
+                    }
+                }
             };
             if env.get("FRONTEND_ORIGIN") != Some(&expected_frontend_origin) {
                 failures.push(format!(

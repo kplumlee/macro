@@ -57,6 +57,11 @@ pub struct ConnectJmapRequest {
     /// `connect_as_admin` is set (e.g. `macro-svc@example.test`).
     #[serde(default)]
     pub service_principal: Option<String>,
+    /// For an admin link that impersonates by Stalwart account id: the target
+    /// mailbox's account id, used with a Bearer API key (`auth_method: api_key`)
+    /// for JMAP-native impersonation. Preferred over `service_principal`.
+    #[serde(default)]
+    pub account_id: Option<String>,
 }
 
 fn default_auth_method() -> JmapAuthMethod {
@@ -82,22 +87,34 @@ fn request_from_body(body: ConnectJmapRequest) -> Result<JmapLinkRequest, JmapLi
     if body.secret.is_empty() {
         return Err(JmapLinkError::InvalidCredentials);
     }
-    let service_principal = if body.connect_as_admin {
-        match body.service_principal.filter(|p| !p.trim().is_empty()) {
-            Some(principal) => Some(principal),
-            // Admin linking needs a principal to impersonate through.
-            None => return Err(JmapLinkError::InvalidCredentials),
+    let kind: JmapAuthKind = body.auth_method.into();
+    // Two admin impersonation models, both verified against Stalwart:
+    //  - account id (preferred): a Bearer API key plus the target mailbox's
+    //    Stalwart account id (JMAP-native impersonation). The service key never
+    //    enumerates the mailboxes it can reach, so the id is supplied here.
+    //  - principal (`target%principal`): password-auth impersonation.
+    // A self link uses neither.
+    let (service_principal, account_id) = if body.connect_as_admin {
+        match body.account_id.filter(|a| !a.trim().is_empty()) {
+            Some(account_id) if matches!(kind, JmapAuthKind::ApiKey) => (None, Some(account_id)),
+            // An account id only works with a Bearer API key.
+            Some(_) => return Err(JmapLinkError::InvalidCredentials),
+            None => match body.service_principal.filter(|p| !p.trim().is_empty()) {
+                Some(principal) => (Some(principal), None),
+                // Admin linking needs a principal or an account id to impersonate.
+                None => return Err(JmapLinkError::InvalidCredentials),
+            },
         }
     } else {
-        None
+        (None, None)
     };
     Ok(JmapLinkRequest {
         server_url: body.server_url,
         email: body.email,
         secret: body.secret,
-        kind: body.auth_method.into(),
+        kind,
         service_principal,
-        account_id: None,
+        account_id,
     })
 }
 
@@ -217,5 +234,78 @@ impl IntoResponse for JmapLinkHttpError {
             }),
         )
             .into_response()
+    }
+}
+
+
+#[cfg(test)]
+mod request_from_body_test {
+    use super::*;
+    use email_api_client::outbound::jmap::connection::JmapAuthKind;
+
+    fn base() -> ConnectJmapRequest {
+        ConnectJmapRequest {
+            server_url: "https://mail.example.test".to_string(),
+            email: "box@example.test".to_string(),
+            secret: "app-password".to_string(),
+            auth_method: JmapAuthMethod::Basic,
+            connect_as_admin: false,
+            service_principal: None,
+            account_id: None,
+        }
+    }
+
+    #[test]
+    fn self_link_carries_no_impersonation() {
+        let request = request_from_body(base()).expect("valid self link");
+        assert_eq!(request.kind, JmapAuthKind::Basic);
+        assert_eq!(request.service_principal, None);
+        assert_eq!(request.account_id, None);
+    }
+
+    #[test]
+    fn admin_api_key_with_account_id_uses_account_id() {
+        let request = request_from_body(ConnectJmapRequest {
+            auth_method: JmapAuthMethod::ApiKey,
+            connect_as_admin: true,
+            account_id: Some("w".to_string()),
+            ..base()
+        })
+        .expect("valid admin account-id link");
+        assert_eq!(request.kind, JmapAuthKind::ApiKey);
+        assert_eq!(request.service_principal, None);
+        assert_eq!(request.account_id.as_deref(), Some("w"));
+    }
+
+    #[test]
+    fn admin_basic_with_principal_uses_percent_model() {
+        let request = request_from_body(ConnectJmapRequest {
+            connect_as_admin: true,
+            service_principal: Some("svc@example.test".to_string()),
+            ..base()
+        })
+        .expect("valid admin principal link");
+        assert_eq!(request.service_principal.as_deref(), Some("svc@example.test"));
+        assert_eq!(request.account_id, None);
+    }
+
+    #[test]
+    fn admin_account_id_without_api_key_is_rejected() {
+        let result = request_from_body(ConnectJmapRequest {
+            auth_method: JmapAuthMethod::Basic,
+            connect_as_admin: true,
+            account_id: Some("w".to_string()),
+            ..base()
+        });
+        assert!(matches!(result, Err(JmapLinkError::InvalidCredentials)));
+    }
+
+    #[test]
+    fn admin_without_principal_or_account_id_is_rejected() {
+        let result = request_from_body(ConnectJmapRequest {
+            connect_as_admin: true,
+            ..base()
+        });
+        assert!(matches!(result, Err(JmapLinkError::InvalidCredentials)));
     }
 }

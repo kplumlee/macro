@@ -46,5 +46,11 @@ pub async fn delete_link_handler(
     };
     ctx.inbox_lifecycle.remove(&actor, link_id).await?;
 
+    // Remove any stored JMAP credential for the link. Idempotent and a
+    // no-op for Gmail/Outlook links, which have no stored secret.
+    if let Err(error) = ctx.jmap_links.remove_secret(link_id).await {
+        tracing::warn!(error=?error, %link_id, "failed to remove the JMAP link secret on unlink");
+    }
+
     Ok(StatusCode::NO_CONTENT.into_response())
 }

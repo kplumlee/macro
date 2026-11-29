@@ -166,13 +166,13 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
     // links by (server, principal); its token source reads a link's opaque
     // `jmap1:` connection from the OpenBao email-link secret store by link_id.
     // Absent OpenBao config, the store is Unavailable and JMAP links are inert.
+    let email_link_secrets = crate::outbound::email_link_secrets::from_config(
+        config.openbao_address.value(),
+        config.email_links_openbao_token.value(),
+    );
     let jmap_api = {
-        let secrets = crate::outbound::email_link_secrets::from_config(
-            config.openbao_address.value(),
-            config.email_links_openbao_token.value(),
-        );
         let token_source = crate::outbound::email_api::JmapTokenSource::new(
-            secrets,
+            email_link_secrets.clone(),
             db.clone(),
             sqs_client.as_ref().clone(),
         );
@@ -181,6 +181,10 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
             token_source,
         )
     };
+    let jmap_links = std::sync::Arc::new(crate::outbound::jmap_links::JmapLinkService::new(
+        email_link_secrets,
+        db.clone(),
+    ));
     let redis_client = Arc::new(redis_client);
     let gmail_token_state = GmailTokenState::new(GmailTokenProviderImpl::new(
         redis_conn.clone(),
@@ -490,5 +494,6 @@ pub(crate) async fn api_context(deps: ApiDependencies) -> anyhow::Result<ApiCont
         email_thread_state,
         gmail_token_state,
         calendar_service,
+        jmap_links,
     })
 }

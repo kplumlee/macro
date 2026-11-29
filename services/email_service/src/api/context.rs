@@ -248,4 +248,6 @@ pub(crate) struct ApiContext {
         EmailThreadRouterState<EmailSvc, EmailEntityAccessService, AuthorizationService>,
     pub gmail_token_state: GmailTokenState<GmailTokenProviderImpl>,
     pub calendar_service: Arc<CalendarGrantService>,
+    /// JMAP credential-link lifecycle (validate, store secret, link, reauth).
+    pub jmap_links: Arc<crate::outbound::jmap_links::JmapLinkService>,
 }

@@ -8069,6 +8069,7 @@ dependencies = [
  "html-escape",
  "http-body-util",
  "infer 0.19.0",
+ "jmap_client",
  "lol_html",
  "macro_auth",
  "macro_authorization",

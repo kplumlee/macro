@@ -8,6 +8,8 @@ pub mod invitation_extraction;
 pub mod email_api;
 /// Per-link JMAP mailbox secret storage (OpenBao).
 pub mod email_link_secrets;
+/// JMAP credential-link lifecycle (validate, link, reauth, unlink secret).
+pub mod jmap_links;
 /// Frozen content and attachment inputs for durable Outlook draft work.
 pub mod mailbox_drafts;
 /// Verified mailbox setup storage and authentication adapters.

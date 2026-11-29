@@ -159,6 +159,21 @@ pub fn resolve(
             std::fs::read_to_string(passwords_key_path)
                 .context("reading local Passwords signing key")?,
         );
+        // Email-link (JMAP/Stalwart) secrets live in a dedicated OpenBao
+        // namespace reached with a static service token (see
+        // infra/openbao/email-links). The token is provisioned out of band and
+        // written to the ignored instance dir; inject it when present so JMAP
+        // links have a secret store. Absent, JMAP links compose against the
+        // unavailable store (unchanged), so this stays additive.
+        let email_links_token_path = instance
+            .ensure_artifact_dir()?
+            .join("email-links-openbao-token");
+        if let Ok(token) = std::fs::read_to_string(&email_links_token_path) {
+            let token = token.trim();
+            if !token.is_empty() {
+                env.insert("EMAIL_LINKS_OPENBAO_TOKEN".into(), token.to_string());
+            }
+        }
         // Local telemetry export: point services at the local OTLP collector
         // (docker-network alias `otel-collector`) only when the run asked for
         // tracing AND one answers on the OTLP HTTP port (so services don't

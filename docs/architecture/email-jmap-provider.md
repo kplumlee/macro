@@ -372,6 +372,69 @@ service-principal provisioning (needs Kevin's OK). Integration/e2e on a separate
 - Secrets (link app-passwords/API keys, SMTP relay credentials) provisioned in
   OpenBao; never in config or the repo.
 
+## 10b. Implementation status (2026-11-29, 4th pass)
+
+The pieces section 10 (3rd pass) listed as "not yet built" are now built, compile
+offline (CI mode), and are clippy-clean on `email`, `email_api_client`,
+`email_service`, and `jmap_client`. On branch `stalwart-jmap` (fork
+`kplumlee/macro`), commits `ffb8bd22`, `aaef335f`, `d72ba375`.
+
+- **Sync worker + commands (step 3) - DONE.** `pubsub_workers` now builds a
+  second `MailboxSyncService` + `MailboxCommandService` over a JMAP-scoped
+  `PgMailboxSync::new_jmap`, driven by `JmapMailboxGateway` (a Gmail-shaped
+  adapter mapping the account-wide `jmap_*` methods onto the folder-paged
+  pipeline), and spawns `run` + `run_commands`. No live-import pass (one
+  account-wide stream). Backfill (`list_threads` -> `MailboxIngest`), incremental
+  (`list_changes_page` -> `SyncCursor::Jmap`), and send/reply/flag/label/move all
+  run through JMAP. The connect path seeds a `folder_catalog` sync stream so
+  discovery claims the link; `POST /email/links/jmap` now returns
+  `sync_started: true`.
+- **Provider scoping without a pg-enum bind.** `PgMailboxSync` is provider-scoped
+  by a `&'static str` (`"OUTLOOK"`/`"JMAP"`); the claim predicates compare
+  `l.provider::text = $N`. sqlx cannot bind a custom pg enum as a `query!` input
+  param ("no built in mapping for email_user_provider_enum"); the text cast
+  avoids it and keeps Outlook behavior byte-identical. `.sqlx` offline cache
+  regenerated.
+- **EventSource push (step 3) - DONE.** `services/email_service/src/jmap_eventsource.rs`:
+  a supervisor keeps one SSE listener per active JMAP link, reconciled every
+  30 s, and calls `PgMailboxSync::notify(link_id)` on an `Email` `StateChange`,
+  lowering new-mail latency from the 2-minute poll floor to seconds. Capped
+  backoff, no hot reconnect loop. Polling stays the correctness floor.
+- **Admin-sees-all (admin option B) - enabler DONE + real-key verified.**
+  `JmapConnection` carries an optional non-secret `account_id`; `JmapClient::connect_bearer_as`
+  / `connect_basic_as` / `connect_as` bind a specific account instead of the
+  session primary; the repository connect and the EventSource supervisor thread
+  it through; the cache key folds it in. An admin link is then an ordinary link
+  whose stored connection is the service Bearer key plus the target account id,
+  reusing the whole pipeline. Verified against the real `macro-svc` Bearer key
+  (1P `Work - RVNOPS / Stalwart - macro-svc (RVNOPS)`, read via `op`, never
+  printed): session HTTP 200, mail capability present, full `Mailbox/get` read
+  HTTP 200 (5 mailboxes), EventSource URL advertised (`/jmap/eventsource/`),
+  admin `/api/principal` 404/forbidden.
+  **Design constraint found:** the service Bearer session lists only its **own**
+  account (the macro-svc service account, id `y`); it does not enumerate the mailboxes it
+  can impersonate, and admin principal-listing is forbidden for this key. So
+  "admin sees all inboxes" by bulk-linking needs each target mailbox's account id
+  **out-of-band** (Kevin supplies the id-to-mailbox map, or a higher-privilege
+  admin credential enumerates principals). `connect_as` therefore uses a
+  requested account id verbatim and lets the server enforce access (impersonated
+  accounts are not advertised in `accounts`).
+
+Still remaining (next pass):
+
+- **Minimal UI (step 4).** The "Connect other mail (Stalwart / JMAP)" form in
+  `apps/web` connected-accounts settings. Backend (`POST /email/links/jmap`) is
+  ready and returns `sync_started: true`.
+- **Full mail-flow e2e on a `stal` dev instance (step 5/10).** Code is in place
+  and compiles; the live round-trip (link -> secret in OpenBao -> backfill
+  ingests -> external message appears via push in seconds -> reply from Macro ->
+  flag/move round-trip -> unlink removes secret, with push-latency timings) still
+  needs: the `stal` stack running the pubsub workers, OpenBao provisioned
+  (namespace `email-links`, `passwords` KV mount, least-privilege static token in
+  `EMAIL_LINKS_OPENBAO_TOKEN`), and a test mailbox credential. The underlying
+  mailbox ops are already proven live against `macro-test`; this exercises the
+  worker + token-source + OpenBao path end to end.
+
 ## 10. Implementation status (2026-11-29, 3rd pass)
 
 Delivered and verified:

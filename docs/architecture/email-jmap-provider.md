@@ -70,11 +70,19 @@ health is `Available` unless the stored secret is missing/rejected, which maps t
 from the same secret store the OAuth refresh tokens use (OpenBao), keyed by
 `link_id` + grant generation.
 
-The per-link **server URL** and **auth principal** (the mailbox's own address, or
-`target%service-principal` for admin links) are link-row data, not secrets, and
-are supplied to the adapter at composition time (the adapter is built per link in
-the worker/API context, where the link row is in hand), so each call carries only
-the secret in `&AccessToken`.
+**Identity model (one shared adapter, many servers).** `EmailApiClientServiceImpl<R, T, L>`
+holds a single provider repository `R` for all links and passes a per-link
+`&AccessToken` per call (the token source resolves it from `link_id`). A
+`JmapClient`, by contrast, binds server URL + account + credential at connect
+time, and different links live on different Stalwart servers. The whole per-link
+connection therefore travels **inside the opaque `AccessToken`**: the JMAP token
+source serializes `{server_url, auth_principal, secret}` into the token string
+(the per-link **server URL** and **auth principal** - the mailbox's own address,
+or `target%service-principal` for admin links - are link-row data, not secrets;
+the secret is read from OpenBao). The shared `JmapApiClientRepository` parses the
+token and resolves it to a `JmapClient` through a cache keyed by a **non-secret**
+hash of `(server_url, auth_principal)`, so the JMAP session is fetched once per
+mailbox rather than per call. No capability-port signatures change.
 
 ## 2. Data mapping (JMAP <-> Macro)
 
@@ -306,14 +314,27 @@ delegates to `GmailApi`.
 
 This branch delivers, in order, each step verified before the next:
 
-1. `crates/jmap_client` - the wire client, with integration tests run live
-   against the RVNOPS Stalwart `macro-test` dev mailbox (env-gated,
-   skipped when unset). Retires the real technical risk.
-2. `outbound/jmap` adapter implementing the capability ports, with unit tests for
-   the JMAP <-> Macro mapping.
-3. `UserProvider::Jmap` + `DbUserProvider` + migration + composition/dispatch arms
-   + `JmapCredentialsClient`. `cargo check --workspace` yields the full touchpoint
-   list as compile errors to resolve.
+1. **DONE** - `crates/jmap_client`, the wire client, with integration tests run
+   live against the RVNOPS Stalwart `macro-test` dev mailbox (env-gated, skipped
+   when unset): session + origin rewrite, mailbox discovery, send-to-self
+   round-trip, flags, labels, move, blob download, and master-user impersonation
+   (read-only). Retires the real technical risk.
+2. **PARTIAL** - `outbound/jmap/convert.rs`: the pure provider-neutral mapping
+   layer (role -> `FolderRole`, mailboxes -> `MailFolder`, keywords/membership ->
+   `MailboxState`, Gmail-style synthetic `label_ids`), feature-gated behind
+   `outbound-jmap` and unit-tested against the real models. **Remaining:** the
+   capability-port trait impls (the `JmapApiClientRepository`): `Email` ->
+   `Message` (reusing `email_utils::sanitize_email_html` for the HTML body,
+   `is_sent`/`is_draft` from the cached role map), `Thread/get`, `Email/changes`
+   -> `ChangePage`, contacts, and send via blob upload + `Email/import` +
+   `EmailSubmission/set`; plus the `AccessToken`-encoded connection + `JmapClient`
+   cache (sect. 1). An adapter-level live test drives the trait methods against
+   macro-test.
+3. `UserProvider::Jmap` + `DbUserProvider` + the Postgres enum/columns migration
+   + a `SyncCursor::Jmap(String)` variant + composition/dispatch arms + the JMAP
+   token source/`JmapCredentialsClient`. Adding the enum variant makes
+   `cargo check --workspace` print the full touchpoint list as exhaustive-match
+   errors to resolve.
 4. The credential-based link API route + minimal link path.
 5. The `Transport::SmtpAuth` option in `ses_client` (independent, can land anytime).
 

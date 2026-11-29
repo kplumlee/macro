@@ -144,11 +144,13 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "5" }
   proxy:
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "5" }
   redis:
+    image: redis/redis-stack@sha256:5d5154123426693540ea6c1d9e638eae2bf2024879c839db6fcfdd7717e817c7
     restart: unless-stopped
     logging:
       driver: json-file
@@ -174,6 +176,7 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "5" }
   static_file_cdn:
+    image: nginx@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
     restart: unless-stopped
     logging:
       driver: json-file

@@ -28,12 +28,16 @@ use super::{Mode, inventory};
 /// The host-facing proxy origin. The local reverse proxy speaks HTTPS using
 /// a machine certificate signed by the checked-in development CA.
 pub fn url(instance: &Instance) -> String {
-    format!("https://localhost:{}", instance.port(Port::Proxy))
+    // Self-host serves plain HTTP on PROXY_PORT (TLS ends at Cloudflare), so the
+    // host-facing probes/e2e origin must be http, not the machine-cert https.
+    let scheme = if super::localstack::selfhost() { "http" } else { "https" };
+    format!("{scheme}://localhost:{}", instance.port(Port::Proxy))
 }
 
 /// WebSocket origin for the same proxy.
 pub fn ws_url(instance: &Instance) -> String {
-    format!("wss://localhost:{}", instance.port(Port::Proxy))
+    let scheme = if super::localstack::selfhost() { "ws" } else { "wss" };
+    format!("{scheme}://localhost:{}", instance.port(Port::Proxy))
 }
 
 /// Path to the checked-in local CA. Pass to `curl --cacert` when probing the

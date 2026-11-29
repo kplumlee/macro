@@ -91,7 +91,7 @@ services:
       services: { aliases: [kms] }
 
   s3-sqs-bridge:
-    image: macro-selfhost-s3-sqs-bridge:dev
+    image: macro-selfhost-s3-sqs-bridge:1.0.0
     restart: unless-stopped
     environment:
       SQS_ENDPOINT: "http://elasticmq:9324"

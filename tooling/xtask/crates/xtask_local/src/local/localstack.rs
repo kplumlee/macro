@@ -5,9 +5,26 @@
 use anyhow::{Context, Result};
 use aws_sdk_dynamodb::types as ddb_types;
 use aws_sdk_s3::types as s3_types;
+use macro_env_var::maybe_env_var;
 
 use super::instance::{Instance, Port};
 use super::resources;
+
+maybe_env_var! {
+    /// When set (`MACRO_SELFHOST_AWS=1`), the AWS endpoint is the self-host
+    /// gateway in front of MinIO / ElasticMQ / dynamodb-local / local-kms rather
+    /// than LocalStack. A few S3/SQS calls that LocalStack accepts but these
+    /// durable backends do not are then swapped for backend-native equivalents
+    /// (see `create_buckets` and `wire_upload_finalizer`). Everything else —
+    /// buckets, queues (incl. redrive/visibility), tables, KMS keys — provisions
+    /// through the gateway unchanged. See `infra/selfhost/README.md`.
+    struct MacroSelfhostAws;
+}
+
+/// Whether the durable self-host AWS backends are in use (vs LocalStack).
+pub(crate) fn selfhost() -> bool {
+    MacroSelfhostAws::new().is_some()
+}
 
 /// Provision all LocalStack resources idempotently. Blocking entry point: spins
 /// up a Tokio runtime so the orchestrator stays synchronous.
@@ -17,10 +34,10 @@ pub fn provision(instance: &Instance) -> Result<()> {
         .enable_all()
         .build()
         .context("building tokio runtime")?;
-    rt.block_on(provision_async(&url))
+    rt.block_on(provision_async(&url, selfhost()))
 }
 
-async fn provision_async(url: &str) -> Result<()> {
+async fn provision_async(url: &str, selfhost: bool) -> Result<()> {
     let cfg = macro_aws_config::local_aws_config(url).await;
 
     let sqs = aws_sdk_sqs::Client::new(&cfg);
@@ -36,7 +53,7 @@ async fn provision_async(url: &str) -> Result<()> {
     let (q, t, b, k) = tokio::join!(
         create_queues(&sqs),
         create_tables(&ddb),
-        create_buckets(&s3),
+        create_buckets(&s3, selfhost),
         create_kms_keys(&kms)
     );
     q?;
@@ -45,7 +62,7 @@ async fn provision_async(url: &str) -> Result<()> {
     k?;
 
     // Dependent: wire doc-storage ObjectCreated -> document-upload-finalizer-queue.
-    wire_upload_finalizer(&sqs, &s3).await?;
+    wire_upload_finalizer(&sqs, &s3, selfhost).await?;
     Ok(())
 }
 
@@ -152,13 +169,49 @@ async fn create_queues(sqs: &aws_sdk_sqs::Client) -> Result<()> {
     Ok(())
 }
 
-async fn create_buckets(s3: &aws_sdk_s3::Client) -> Result<()> {
+async fn create_buckets(s3: &aws_sdk_s3::Client, selfhost: bool) -> Result<()> {
     for bucket in resources::BUCKETS {
         let name = bucket.name;
         ignore_exists(
             s3.create_bucket().bucket(name).send().await.map(|_| ()),
             &format!("bucket {name}"),
         )?;
+        if selfhost {
+            // MinIO does not implement PutBucketCors (CORS is set globally via
+            // MINIO_API_CORS_ALLOW_ORIGIN). Instead make the bucket durable:
+            // turn on versioning so a bad overwrite or delete is recoverable.
+            s3.put_bucket_versioning()
+                .bucket(name)
+                .versioning_configuration(
+                    s3_types::VersioningConfiguration::builder()
+                        .status(s3_types::BucketVersioningStatus::Enabled)
+                        .build(),
+                )
+                .send()
+                .await
+                .with_context(|| format!("enabling versioning on {name}"))?;
+            // The static-file bucket is read unsigned through the /static-file
+            // proxy route, so allow anonymous GetObject on it (only it).
+            if name == "static-file-storage" {
+                let policy = serde_json::json!({
+                    "Version": "2012-10-17",
+                    "Statement": [{
+                        "Effect": "Allow",
+                        "Principal": "*",
+                        "Action": "s3:GetObject",
+                        "Resource": format!("arn:aws:s3:::{name}/*"),
+                    }],
+                })
+                .to_string();
+                s3.put_bucket_policy()
+                    .bucket(name)
+                    .policy(policy)
+                    .send()
+                    .await
+                    .with_context(|| format!("setting anonymous read policy on {name}"))?;
+            }
+            continue;
+        }
         let cors = s3_types::CorsConfiguration::builder()
             .cors_rules(
                 s3_types::CorsRule::builder()
@@ -275,7 +328,37 @@ async fn create_tables(ddb: &aws_sdk_dynamodb::Client) -> Result<()> {
 
 /// Configure doc-storage S3 ObjectCreated events to publish to the upload
 /// finalizer SQS queue (mirrors `tooling/just/local_stack.just`).
-async fn wire_upload_finalizer(sqs: &aws_sdk_sqs::Client, s3: &aws_sdk_s3::Client) -> Result<()> {
+///
+/// Self-host: MinIO cannot publish to an arbitrary SQS ARN. Instead it fires a
+/// webhook (target `FINALIZER`, configured on the MinIO service via
+/// `MINIO_NOTIFY_WEBHOOK_*`) to the `s3-sqs-bridge`, which reshapes the event
+/// and enqueues it on the finalizer queue in ElasticMQ. So all we wire here is
+/// the bucket notification pointing at MinIO's own webhook ARN; no SQS policy.
+async fn wire_upload_finalizer(
+    sqs: &aws_sdk_sqs::Client,
+    s3: &aws_sdk_s3::Client,
+    selfhost: bool,
+) -> Result<()> {
+    if selfhost {
+        let config = s3_types::NotificationConfiguration::builder()
+            .queue_configurations(
+                s3_types::QueueConfiguration::builder()
+                    .id("document-upload-finalizer")
+                    .queue_arn("arn:minio:sqs::FINALIZER:webhook")
+                    .events(s3_types::Event::from("s3:ObjectCreated:*"))
+                    .build()
+                    .context("building MinIO webhook notification config")?,
+            )
+            .build();
+        s3.put_bucket_notification_configuration()
+            .bucket(resources::DOC_STORAGE_BUCKET)
+            .notification_configuration(config)
+            .send()
+            .await
+            .context("configuring doc-storage MinIO webhook notifications")?;
+        return Ok(());
+    }
+
     let queue_url = resources::queue_url(resources::UPLOAD_FINALIZER_QUEUE);
     let queue_arn = resources::queue_arn(resources::UPLOAD_FINALIZER_QUEUE);
     let source_arn = format!("arn:aws:s3:::{}", resources::DOC_STORAGE_BUCKET);

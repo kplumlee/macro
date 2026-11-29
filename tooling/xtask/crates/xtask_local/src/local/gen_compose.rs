@@ -390,6 +390,13 @@ fn add_localstack_service(
     services: &mut IndexMap<String, Option<dct::Service>>,
     instance: &Instance,
 ) {
+    // Self-host mode replaces LocalStack with the durable AWS gateway + MinIO /
+    // ElasticMQ / dynamodb-local / local-kms, supplied by the static overlay
+    // `infra/selfhost/docker-compose.selfhost.yml` (added in `compose_files`).
+    // The gateway is aliased `localstack` there, so nothing else changes.
+    if super::localstack::selfhost() {
+        return;
+    }
     services.insert(
         "localstack".to_string(),
         Some(dct::Service {
@@ -998,10 +1005,18 @@ fn ports_only(ports: Vec<String>) -> dct::Service {
 /// The ordered compose file list run-local/run-dev/validate all use: the base
 /// compose then the per-instance generated override.
 pub fn compose_files(instance: &Instance) -> Vec<PathBuf> {
-    vec![
+    let mut files = vec![
         repo_root().join("docker/docker-compose.yml"),
         instance.artifact_dir().join("docker-compose.override.yml"),
-    ]
+    ];
+    // Self-host mode layers the durable AWS backends (gateway/MinIO/ElasticMQ/
+    // dynamodb-local/local-kms/s3-sqs-bridge) over the generated override. The
+    // gateway is aliased `localstack`, so the override's env and routes are
+    // unchanged; LocalStack itself is omitted (see `add_localstack_service`).
+    if super::localstack::selfhost() {
+        files.push(repo_root().join("infra/selfhost/docker-compose.selfhost.yml"));
+    }
+    files
 }
 
 /// A `docker compose` command wired for this instance.

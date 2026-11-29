@@ -1,0 +1,76 @@
+# Standalone proof harness for the self-host AWS layer. NOT the production stack:
+# it validates gateway routing, MinIO SigV4-through-the-gateway, ElasticMQ
+# persistence, local-kms, and the S3->SQS bridge before any of it is wired into
+# Macro's compose generator. Gateway published on 24106 (the LocalStack port) so
+# `just localstack-provision --instance macro-prod` exercises the real seam.
+name: macro-selfhost-proof
+services:
+  minio:
+    image: macro-selfhost-minio:RELEASE.2025-07-23T15-54-02Z
+    user: "0:0"
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: "ANOTREAL"
+      MINIO_ROOT_PASSWORD: "notrealrnrELgWzOk3IfjzDKtFBhDby"
+      MINIO_API_CORS_ALLOW_ORIGIN: "*"
+      MINIO_NOTIFY_WEBHOOK_ENABLE_FINALIZER: "on"
+      MINIO_NOTIFY_WEBHOOK_ENDPOINT_FINALIZER: "http://bridge:8080/events/finalizer"
+      MINIO_NOTIFY_WEBHOOK_QUEUE_DIR_FINALIZER: "/events"
+      MINIO_NOTIFY_WEBHOOK_QUEUE_LIMIT_FINALIZER: "100000"
+    volumes:
+      - minio_data:/data
+      - minio_events:/events
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [pnet]
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.6.11
+    user: "0:0"
+    volumes:
+      - ./elasticmq/elasticmq.conf:/opt/elasticmq.conf:ro
+      - elasticmq_data:/data
+    command: ["-Dconfig.file=/opt/elasticmq.conf"]
+    networks: [pnet]
+  dynamodb:
+    image: amazon/dynamodb-local:2.5.2
+    user: "0:0"
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/data"]
+    volumes:
+      - dynamodb_data:/data
+    networks: [pnet]
+  kms:
+    image: nsmithuk/local-kms:3.11.7
+    environment:
+      KMS_REGION: "us-east-1"
+      KMS_ACCOUNT_ID: "000000000000"
+      KMS_DATA_PATH: "/data"
+    volumes:
+      - kms_data:/data
+    networks: [pnet]
+  bridge:
+    image: macro-selfhost-s3-sqs-bridge:dev
+    environment:
+      SQS_ENDPOINT: "http://elasticmq:9324"
+      FINALIZER_QUEUE_URL: "http://localstack:4566/000000000000/document-upload-finalizer-queue"
+    networks: [pnet]
+  aws-gateway:
+    image: nginx:1.27.3-alpine
+    volumes:
+      - ./aws-gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:24106:4566"
+    networks:
+      pnet:
+        aliases: [localstack]
+    depends_on: [minio, elasticmq, dynamodb, kms, bridge]
+networks:
+  pnet:
+volumes:
+  minio_data:
+  minio_events:
+  elasticmq_data:
+  dynamodb_data:
+  kms_data:

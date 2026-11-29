@@ -1,0 +1,152 @@
+# Durable self-host AWS layer for the macro-prod instance (port base 24100).
+# Added as a third compose file by the generator when MACRO_SELFHOST_AWS is set
+# (xtask_local::gen_compose::compose_files). It REPLACES LocalStack: the aws-gateway
+# is aliased `localstack` on both app networks, so LOCAL_AWS_URL
+# (http://localstack:4566), every catalog queue URL, and the Caddy storage routes
+# resolve to it unchanged. The gateway routes each AWS request to the right durable
+# backend by its SigV4 credential-scope service. See infra/selfhost/README.md.
+#
+# Credentials: Macro's Rust clients sign with the aws-config test pair
+# (ANOTREAL / notrealrnr...), which is fixed in code (.test_credentials()); MinIO's
+# root is set to that pair so SigV4 validates. This is NOT a real secret (it is the
+# public aws-credential-types test value) and MinIO is never exposed off the Docker
+# network (reached only via the gateway and via Caddy's storage routes behind
+# Cloudflare Access), so access control is Access + network isolation, not this key.
+services:
+  minio:
+    image: macro-selfhost-minio:RELEASE.2025-07-23T15-54-02Z
+    user: "0:0"
+    command: ["server", "/data", "--console-address", ":9001"]
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: "ANOTREAL"
+      MINIO_ROOT_PASSWORD: "notrealrnrELgWzOk3IfjzDKtFBhDby"
+      MINIO_API_CORS_ALLOW_ORIGIN: "*"
+      MINIO_UPDATE: "off"
+      MINIO_NOTIFY_WEBHOOK_ENABLE_FINALIZER: "on"
+      MINIO_NOTIFY_WEBHOOK_ENDPOINT_FINALIZER: "http://s3-sqs-bridge:8080/events/finalizer"
+      MINIO_NOTIFY_WEBHOOK_QUEUE_DIR_FINALIZER: "/events"
+      MINIO_NOTIFY_WEBHOOK_QUEUE_LIMIT_FINALIZER: "100000"
+    volumes:
+      - selfhost_minio_data:/data
+      - selfhost_minio_events:/events
+    healthcheck:
+      test: ["CMD-SHELL", "mc ready local 2>/dev/null || curl -fsS http://localhost:9000/minio/health/live || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    mem_limit: 2g
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "3" } }
+    networks:
+      databases: { aliases: [minio] }
+      services: { aliases: [minio] }
+
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.6.11
+    user: "0:0"
+    restart: unless-stopped
+    command: ["-Dconfig.file=/opt/elasticmq.conf"]
+    volumes:
+      - ./infra/selfhost/elasticmq/elasticmq.conf:/opt/elasticmq.conf:ro
+      - selfhost_elasticmq_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9324 && echo -e 'GET /?Action=ListQueues HTTP/1.0\\r\\n\\r\\n' >&3 && head -c 20 <&3 | grep -q HTTP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    mem_limit: 1g
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "3" } }
+    networks:
+      databases: { aliases: [elasticmq] }
+      services: { aliases: [elasticmq] }
+
+  dynamodb:
+    image: amazon/dynamodb-local:2.5.2
+    user: "0:0"
+    restart: unless-stopped
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/data"]
+    volumes:
+      - selfhost_dynamodb_data:/data
+    mem_limit: 1g
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "3" } }
+    networks:
+      databases: { aliases: [dynamodb] }
+      services: { aliases: [dynamodb] }
+
+  kms:
+    image: nsmithuk/local-kms:3.11.7
+    restart: unless-stopped
+    environment:
+      KMS_REGION: "us-east-1"
+      KMS_ACCOUNT_ID: "000000000000"
+      KMS_DATA_PATH: "/data"
+    volumes:
+      - selfhost_kms_data:/data
+    mem_limit: 256m
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "3" } }
+    networks:
+      databases: { aliases: [kms] }
+      services: { aliases: [kms] }
+
+  s3-sqs-bridge:
+    image: macro-selfhost-s3-sqs-bridge:dev
+    restart: unless-stopped
+    environment:
+      SQS_ENDPOINT: "http://elasticmq:9324"
+      FINALIZER_QUEUE_URL: "http://localstack:4566/000000000000/document-upload-finalizer-queue"
+    depends_on:
+      elasticmq: { condition: service_healthy }
+    mem_limit: 128m
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "3" } }
+    networks:
+      databases: { aliases: [s3-sqs-bridge] }
+      services: { aliases: [s3-sqs-bridge] }
+
+  aws-gateway:
+    image: nginx:1.27.3-alpine
+    restart: unless-stopped
+    volumes:
+      - ./infra/selfhost/aws-gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:24106:4566"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4566/_gateway/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    mem_limit: 128m
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "3" } }
+    depends_on:
+      minio: { condition: service_healthy }
+      elasticmq: { condition: service_healthy }
+    networks:
+      databases: { aliases: [localstack] }
+      services: { aliases: [localstack] }
+
+  # Memory caps on the heavy shared infra so one runaway can't OOM the host.
+  search:
+    environment:
+      OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+    mem_limit: 2g
+  kafka:
+    environment:
+      KAFKA_HEAP_OPTS: "-Xmx1g -Xms512m"
+    mem_limit: 2g
+  postgres:
+    mem_limit: 2g
+  redis:
+    mem_limit: 1g
+  fusionauth:
+    mem_limit: 1536m
+  agent_harness_service:
+    mem_limit: 2g
+
+volumes:
+  selfhost_minio_data:
+  selfhost_minio_events:
+  selfhost_elasticmq_data:
+  selfhost_dynamodb_data:
+  selfhost_kms_data:

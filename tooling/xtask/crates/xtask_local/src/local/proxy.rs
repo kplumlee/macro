@@ -98,7 +98,15 @@ pub fn write_caddyfile(instance: &Instance, mode: Mode, static_frontend: bool) -
 /// static-frontend block, then the tail.
 pub(super) fn caddyfile(instance: &Instance, mode: Mode, static_frontend: bool) -> String {
     let static_block = if mode.spec().static_files_via_localstack {
-        STATIC_FILE_LOCAL
+        // Self-host: the S3 backend is MinIO behind the aws-gateway (aliased
+        // `localstack`). MinIO validates SigV4, and a browser presigned URL is
+        // signed for host `localstack:4566`, so pin that Host before proxying or
+        // the signature check fails. LocalStack ignored the Host.
+        if super::localstack::selfhost() {
+            STATIC_FILE_LOCAL_SELFHOST
+        } else {
+            STATIC_FILE_LOCAL
+        }
     } else {
         STATIC_FILE_DEV
     };
@@ -428,6 +436,33 @@ const STATIC_FILE_LOCAL: &str = r#"    handle_path /local-storage/* {
             reverse_proxy @svc static-file-service:8080
             rewrite * /static-file-storage{uri}
             reverse_proxy localstack:4566
+        }
+    }
+"#;
+
+/// Self-host variant of [`STATIC_FILE_LOCAL`]: identical routing, but pins
+/// `Host: localstack:4566` on the storage upstream so MinIO's SigV4 check passes
+/// for browser presigned URLs (signed for that host). The aws-gateway forwards
+/// the Host it receives on to MinIO.
+const STATIC_FILE_LOCAL_SELFHOST: &str = r#"    handle_path /local-storage/* {
+        @cdn_signed query Key-Pair-Id=*
+        uri @cdn_signed query {
+            -Signature
+            -Expires
+            -Key-Pair-Id
+        }
+        reverse_proxy localstack:4566 {
+            header_up Host localstack:4566
+        }
+    }
+    handle_path /static-file/* {
+        route {
+            @svc path /api/* /internal/*
+            reverse_proxy @svc static-file-service:8080
+            rewrite * /static-file-storage{uri}
+            reverse_proxy localstack:4566 {
+                header_up Host localstack:4566
+            }
         }
     }
 "#;
